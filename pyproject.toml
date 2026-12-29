@@ -18,7 +18,9 @@ classifiers = [
     "Topic :: Scientific/Engineering",
 ]
 dependencies = [
-    "gpplus",          # not on PyPI: install GP+ first (README, Install), e.g. pip install -e GP-Plus
+    # GP+ is not on PyPI: installed from GitHub (its kian/trainer-update branch until its pull requests merge;
+    # then @main). An already installed GP+ (e.g. an editable clone) is replaced unless you install with --no-deps.
+    "gpplus @ git+https://github.com/Bostanabad-Research-Group/GP-Plus@kian/trainer-update",
     "nicegui>=3.0",
     "pywebview>=5.0",  # own window; without it the GUI opens in the browser
     "pandas>=2.0",
