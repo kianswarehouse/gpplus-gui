@@ -15,7 +15,7 @@ from . import kernel_expr as E
 
 # Kernel Flows (the kflow losses and the rho metric/curve) are experimental: shown on the dev branch only.
 # main sets this to False; the code stays, so run files with rho curves still open (the curves are not shown).
-KERNEL_FLOWS = False
+KERNEL_FLOWS = True
 
 NEWER_GP = "Needs a newer GP+ (kian/kernel-update or later)"
 NEWER_TRAINER = "Needs a newer GP+ (kian/trainer-update or later)"
