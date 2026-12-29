@@ -233,7 +233,7 @@ def about_rows() -> list[tuple[str, str]]:
 
 def _about(ui) -> None:
     ui.label("What is installed, and which GP+ features this GUI can use with it. Options that need a newer GP+ "
-             "are greyed out in the builder.").classes("text-sm")
+             "are hidden in the builder.").classes("text-sm")
     with ui.grid(columns="auto 1fr").classes("gap-x-4 gap-y-1 mt-2 text-sm"):
         for k, v in about_rows():
             ui.label(k).classes("font-medium")

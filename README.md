@@ -4,6 +4,9 @@
 > Studies and Benchmarks pages are works in progress. Please report problems and ask for features in the app ((?) > Report / ask) or on the
 > [issues page](https://github.com/kianswarehouse/gpplus-gui/issues).
 
+![GP+ GUI: the Training view after a run, with every restart's loss curve and the test predictions](docs/screenshots/training_view.png)
+*The Training view after a run: run info, every restart's loss curve (selected restart in red) and test predictions.*
+
 A step-by-step window for building GPplus Gaussian process models. Your choices become one plain
 Python script, which the GUI runs in its own process and which you can export, read and edit.
 
@@ -468,6 +471,65 @@ GPyTorch fits report their test scores only; TabPFN reports its scores per run.
 
 Other suites (Bayesian optimization, calibration, operator learning) plug in as a subclass of
 `benchmark.Suite` with `list_jobs`, `command` and `archive_dir`, added to `benchmark.SUITES`.
+
+## Screenshots
+
+<details open>
+<summary>Click to fold the screenshots</summary>
+
+**Builder, 1. Data: load a file or generate a test problem; the data matrix and per-column histograms.**
+
+![Builder, 1. Data: load a file or generate a test problem; the data matrix and per-column histograms.](docs/screenshots/builder_data.png)
+
+**Builder, 2. GP setup: kernel, mean and likelihood; the Covariance view shows the kernel matrix with sliders.**
+
+![Builder, 2. GP setup: kernel, mean and likelihood; the Covariance view shows the kernel matrix with sliders.](docs/screenshots/builder_kernel.png)
+
+**Kernel composer: drag kernels, output scales and operators to build sums and products.**
+
+![Kernel composer: drag kernels, output scales and operators to build sums and products.](docs/screenshots/builder_composer.png)
+
+**Inits, priors & constraints: where each restart starts and the bounds of each hyperparameter.**
+
+![Inits, priors & constraints: where each restart starts and the bounds of each hyperparameter.](docs/screenshots/builder_inits.png)
+
+**Builder, 3. Trainer setup: optimizer, restarts, narrow / wide starts and restart averaging.**
+
+![Builder, 3. Trainer setup: optimizer, restarts, narrow / wide starts and restart averaging.](docs/screenshots/builder_trainer.png)
+
+**Projects: Save, Save as and Open (.gpplus.json).**
+
+![Projects: Save, Save as and Open (.gpplus.json).](docs/screenshots/projects_open.png)
+
+**Studies (in progress): compare models on datasets with the same splits; one results table.**
+
+![Studies (in progress): compare models on datasets with the same splits; one results table.](docs/screenshots/studies_results.png)
+
+**Benchmarks (in progress): rerun the paper's experiments (needs the experiments repository).**
+
+![Benchmarks (in progress): rerun the paper's experiments (needs the experiments repository).](docs/screenshots/benchmarks.png)
+
+**(?) Help & Support > How to use: step-by-step guides and help for every page.**
+
+![(?) Help & Support > How to use: step-by-step guides and help for every page.](docs/screenshots/help_guide.png)
+
+**(?) Report / ask: bug reports, feature requests, questions; opens a filled-in GitHub issue.**
+
+![(?) Report / ask: bug reports, feature requests, questions; opens a filled-in GitHub issue.](docs/screenshots/report_form.png)
+
+**(?) About: versions, and what the installed GP+ supports.**
+
+![(?) About: versions, and what the installed GP+ supports.](docs/screenshots/about.png)
+
+**Settings: verbosity, session, tickets, benchmarks, runs and layout.**
+
+![Settings: verbosity, session, tickets, benchmarks, runs and layout.](docs/screenshots/settings.png)
+
+**Night mode (sun / moon button in the header).**
+
+![Night mode (sun / moon button in the header).](docs/screenshots/night_mode.png)
+
+</details>
 
 ## Headless studies (no GUI)
 
