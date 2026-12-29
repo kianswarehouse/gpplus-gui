@@ -170,7 +170,7 @@ def test_night_mode_is_a_remembered_layout_choice(tmp_path):
     p = UiPrefs(dark=True)
     p.save(tmp_path / "ui.json")
     assert UiPrefs.load(tmp_path / "ui.json").dark is True
-    assert ".body--dark .nicegui-echart" in DARK_CSS  # plots keep a light panel in night mode
+    assert ".body--dark .nicegui-echart" in DARK_CSS  # plots follow night mode (exports stay light)
 
 
 def test_comparison_model_scripts_ignore_gpplus_only_options():

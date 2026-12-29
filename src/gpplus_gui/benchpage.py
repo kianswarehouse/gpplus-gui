@@ -75,7 +75,7 @@ class BenchmarkPage:
                         with ui.tab_panel("results").classes("p-2"):
                             self.results_panel()
                         with ui.tab_panel("console").classes("p-2 h-full"):
-                            self.console = ui.log(max_lines=6000).classes("w-full text-xs bg-grey-1") \
+                            self.console = ui.log(max_lines=6000).classes("w-full text-xs gp-soft") \
                                 .style("height: calc(100vh - var(--gp-top) - 60px)")
         ui.timer(0.5, self.tick)
 

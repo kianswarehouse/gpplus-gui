@@ -101,6 +101,8 @@ STYLE = """<style>
 .gp-steps .q-tab{min-height:32px;padding:0 10px}
 .gp-sections .q-tab{min-height:36px;padding:0 14px}
 .gp-section{border:1px solid #e2e8f0;background:white}
+.gp-soft{background:#fafafa}
+.gp-soft2{background:#eeeeee}
 .gp-views .q-tab{min-height:30px}
 .gp-bar{height:var(--gp-bar);border-bottom:1px solid #e2e8f0;background:#f8fafc}
 .gp-chip{max-width:30%;min-width:0;cursor:pointer;border-radius:6px;padding:2px 8px;border:1px solid #e2e8f0;
@@ -307,17 +309,43 @@ def _compare_chart(categories, series, share: bool, levels: bool = False, height
 # Night mode: Quasar's dark theme for the page; plots, matrix pictures and the kernel builder keep a light panel
 # (their colours are chosen for a white background, and downloaded figures stay light).
 DARK_CSS = """<style>
-.body--dark .nicegui-echart, .body--dark .gp-light-panel, .body--dark .kc-box, .body--dark .kc-eq {
-  background: #ffffff; border-radius: 6px; color: #1f2937; }
-.body--dark .nicegui-html svg { background: #ffffff; border-radius: 4px; }
-.body--dark .gp-wip, .body--dark .gp-notice { color: #1f2937; }
-.body--dark .text-grey-7, .body--dark .text-grey-8, .body--dark .text-grey-9 { color: #c4c9d1 !important; }
-.body--dark .gp-howto .q-expansion-item__content { color: #e5e7eb; }
+/* plots and pictures: shown inverted (hues kept) so they follow the dark theme; exports use the canvas, so they
+   stay light */
+.body--dark .nicegui-echart > div, .body--dark .nicegui-html svg { filter: invert(0.9) hue-rotate(180deg); }
+.body--dark .cm-editor { filter: invert(0.9) hue-rotate(180deg); }
+/* light backgrounds set in the layout */
+.body--dark .gp-soft { background: #1d1f23; }
+.body--dark .gp-soft2 { background: #2a2d33; }
 .body--dark .gp-section { background: #1d1d1d; border-color: #3a3f47; }
 .body--dark .gp-bar { background: #181a1d; border-color: #3a3f47; }
 .body--dark .gp-chip { background: #23262b; border-color: #3a3f47; color: #e5e7eb; }
 .body--dark .gp-outlines .gp-plot-cell { border-color: #3a3f47; }
-.body--dark .q-card { background: #1f2227; }
+.body--dark .q-card, .body--dark .q-menu, .body--dark .q-dialog .q-card { background: #1f2227; }
+.body--dark .kc-box { background: #1b1f27; border-color: #4b5563; }
+.body--dark .kc-box.kc-over { background: #1e2a3d; }
+.body--dark .kc-eq, .body--dark .kc-eq .katex { color: #e5e7eb; }
+.body--dark .kc-group { color: #aeb4bd; }
+.body--dark .gp-notice { background: #1e2a3d !important; border-color: #33415c !important; color: #e5e7eb; }
+.body--dark .gp-wip { background: #3a2a12 !important; border-color: #8a5a1a !important; color: #f5e6cc; }
+/* muted text and the section colours, brighter on dark. Quasar's colour classes are !important inside a cascade
+   layer, so these sit in the first declared layer ("theme"), whose !important wins over later layers. */
+@layer theme {
+  .body--dark .text-grey-5, .body--dark .text-grey-6 { color: #9aa1ab !important; }
+  .body--dark .text-grey-7, .body--dark .text-grey-8, .body--dark .text-grey-9 { color: #c4c9d1 !important; }
+  .body--dark .q-tab .text-dark, .body--dark .gp-chip .text-dark { color: #c4c9d1 !important; }
+  .body--dark .text-blue-8 { color: #7fb3ff !important; }
+  .body--dark .text-deep-purple-6 { color: #b39ddb !important; }
+  .body--dark .text-teal-8 { color: #4fd1c5 !important; }
+  .body--dark .text-primary { color: #7fb3ff !important; }
+  .body--dark .gp-notice .text-grey-9 { color: #e5e7eb !important; }
+  .body--dark .gp-wip .text-grey-9 { color: #f5e6cc !important; }
+  .body--dark .q-expansion-item__toggle-icon { color: #aeb4bd !important; }
+}
+.body--dark .gp-howto .q-expansion-item__content { color: #e5e7eb; }
+.body--dark .q-tooltip { background: #374151; color: #f3f4f6; }
+.body--dark .q-table__card, .body--dark .q-table { background: #1f2227; color: #e5e7eb; }
+.body--dark .q-uploader { background: #1f2227; }
+.body--dark code, .body--dark pre { background: #2a2e35; color: #e5e7eb; }
 </style>"""
 
 class StepPanels:
@@ -2333,7 +2361,7 @@ class MainPage:
                             with ui.tabs(value=first, on_change=lambda e, sec=sec: self.on_step(sec, e.value, "right")) \
                                     .props(f"dense no-caps inline-label align=left active-color={d['color']} "
                                            f"indicator-color={d['color']}") \
-                                    .classes("w-full gp-views text-grey-8 bg-grey-1") as tabs:
+                                    .classes("w-full gp-views text-grey-8 gp-soft") as tabs:
                                 for key, (label, icon) in d["views"].items():
                                     ui.tab(key, label=label, icon=icon)
                             if len(d["views"]) == 1:
@@ -2495,7 +2523,7 @@ class MainPage:
 
     def _variable_card(self, name: str, role: str, col, chosen, share: bool) -> None:
         unused = role == "ignore"
-        with ui.card().classes("p-2" + (" bg-grey-2" if unused else "")).props("flat bordered"):
+        with ui.card().classes("p-2" + (" gp-soft2" if unused else "")).props("flat bordered"):
             with ui.row().classes("items-center justify-between w-full no-wrap gap-1"):
                 ui.label(name).classes("text-sm font-medium truncate"
                                        + (" text-grey-6 line-through" if unused else ""))
@@ -3065,7 +3093,7 @@ class MainPage:
                     .tooltip("Keep scrolling to the newest output")
                 ui.button(icon="delete_sweep", on_click=lambda: self.console.clear()).props("flat dense round size=sm") \
                     .tooltip("Clear")
-            self.console = ui.log(max_lines=5000).classes("w-full text-xs bg-grey-1").style("flex: 1 1 0; min-height: 0")
+            self.console = ui.log(max_lines=5000).classes("w-full text-xs gp-soft").style("flex: 1 1 0; min-height: 0")
         self._last_line = ""
         self._sync_console_head()
         self.log(f"GP+ GUI ready. GPplus {adapter.gpplus_version()}. Project folder: {self.s.project_dir}")
@@ -3836,7 +3864,7 @@ class MainPage:
         self.run_info_panel(run)
         if self.overlay_rec is not None and SETTINGS.allow_overlay:
             with ui.row().classes("w-full items-center no-wrap gap-2 px-2 py-1 rounded") \
-                    .style(f"background: #f3f4f6; border: 1px solid {overlay.COLOR}"):
+                    .classes("gp-soft2").style(f"border: 1px solid {overlay.COLOR}"):
                 ui.icon("layers", size="18px").style(f"color: {overlay.COLOR}")
                 fold = f", fold {self.overlay_fold}" if self.overlay_fold else ""
                 ui.label(f"Drawn over the plots (black, dashed or hollow): {overlay.label(self.overlay_rec)}{fold}, "
