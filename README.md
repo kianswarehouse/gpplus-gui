@@ -9,19 +9,107 @@ Python script, which the GUI runs in its own process and which you can export, r
 
 ## Install
 
-You need Python 3.10 or newer (3.11 tested) and GP+ (GPplus), which is not on PyPI. In a fresh environment:
+Tested on Windows 11 with Python 3.11 (any Python 3.10 to 3.12 should work). You need about 2 GB of disk space,
+mostly for PyTorch. GP+ (GPplus) is not on PyPI, so it is installed from GitHub.
 
-```bat
-:: 1. GP+ - for now from its kian/trainer-update branch (becomes main once its pull requests are merged)
+### 1. Python
+
+Install **Miniconda** (https://docs.conda.io/en/latest/miniconda.html) or plain Python 3.11
+(https://www.python.org/downloads/; on Windows tick "Add python.exe to PATH"). Also install **Git**
+(https://git-scm.com/downloads): pip uses it to fetch GP+ and the GUI.
+
+### 2. An environment just for the GUI
+
+With conda (Windows: open "Anaconda Prompt"; macOS / Linux: a terminal):
+
+```bash
+conda create -n gpplus-gui python=3.11 -y
+conda activate gpplus-gui
+```
+
+Or with plain Python:
+
+```bash
+python -m venv gpplus-gui-env
+gpplus-gui-env\Scripts\activate          # Windows
+source gpplus-gui-env/bin/activate        # macOS / Linux
+```
+
+### 3. PyTorch
+
+```bash
+pip install torch --index-url https://download.pytorch.org/whl/cpu     # CPU (Windows / Linux)
+pip install torch                                                     # macOS
+```
+
+For an NVIDIA GPU, use the command for your CUDA version from https://pytorch.org/get-started/locally/ instead.
+The GUI trains on the CPU unless you pick the GPU in Trainer setup > Advanced.
+
+### 4. GP+
+
+For now from its `kian/trainer-update` branch (this becomes `main` once its pull requests are merged):
+
+```bash
 pip install "git+https://github.com/Bostanabad-Research-Group/GP-Plus@kian/trainer-update"
-
-:: 2. GP+ GUI
-git clone https://github.com/kianswarehouse/gpplus-gui
-pip install -e gpplus-gui
 ```
 
 The GUI also works with an older GP+ (`main`): options it does not support are hidden, and the line *More options
 are available with a newer GP+* lists them. (?) > About shows what the installed GP+ supports.
+
+### 5. GP+ GUI
+
+```bash
+pip install "git+https://github.com/kianswarehouse/gpplus-gui"
+```
+
+Or, to change the code yourself, from a clone (editable install: your edits take effect at the next start):
+
+```bash
+git clone https://github.com/kianswarehouse/gpplus-gui
+cd gpplus-gui
+pip install -e .
+```
+
+### 6. Run it
+
+```bash
+gpplus-gui
+```
+
+It opens in its own window (or a browser tab with `gpplus-gui --browser`) with an empty session; load
+a file or generate a test problem under 1. Data. Activate the environment first each time (step 2).
+
+### Update later
+
+```bash
+pip install --upgrade --force-reinstall --no-deps "git+https://github.com/kianswarehouse/gpplus-gui"
+pip install --upgrade --force-reinstall --no-deps "git+https://github.com/Bostanabad-Research-Group/GP-Plus@kian/trainer-update"
+```
+
+With a clone: `git pull` in the clone (no reinstall needed).
+
+### Desktop shortcut (optional)
+
+Windows: make a file `GP+ GUI.bat` on the desktop with (adjust the conda path and environment name):
+
+```bat
+@echo off
+call "%USERPROFILE%\miniconda3\Scripts\activate.bat" gpplus-gui
+gpplus-gui
+if errorlevel 1 pause
+```
+
+macOS / Linux: an alias such as `alias gpgui='conda activate gpplus-gui && gpplus-gui'` in `~/.zshrc` / `~/.bashrc`.
+
+### Troubleshooting
+
+* **`gpplus-gui` is not recognized**: the environment is not active (step 2), or the install failed (scroll up
+  for the error).
+* **`git` not found during pip install**: install Git and open a new terminal.
+* **No window appears**: start with `gpplus-gui --browser` (the window needs `pywebview`, installed with the GUI).
+* **Newer kernels or options missing**: the installed GP+ is older; see (?) > About and step 4.
+* **A port is already in use** (e.g. a second copy is open): `gpplus-gui --port 8090`.
+* **Anything else**: (?) > Report / ask, or the issues page.
 
 ## Start
 
