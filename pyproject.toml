@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=77.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gpplus-gui"
+version = "0.1.0b1"
+description = "A step-by-step GUI for building, running and exporting GPplus Gaussian process models"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Kian Ben-Jacob" }, { name = "Bostanabad Research Group" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering",
+]
+dependencies = [
+    "gpplus",          # not on PyPI: install GP+ first (README, Install), e.g. pip install -e GP-Plus
+    "nicegui>=3.0",
+    "pywebview>=5.0",  # own window; without it the GUI opens in the browser
+    "pandas>=2.0",
+    "openpyxl>=3.1",   # Excel files
+    "numpy",
+    "torch",
+    "scipy",           # Sobol / Latin hypercube sampling for generated data
+]
+
+[project.urls]
+Repository = "https://github.com/kianswarehouse/gpplus-gui"
+Issues = "https://github.com/kianswarehouse/gpplus-gui/issues"
+"GP+" = "https://github.com/Bostanabad-Research-Group/GP-Plus"
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+gpplus-gui = "gpplus_gui.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+gpplus_gui = ["static/katex/*", "static/katex/fonts/*"]  # KaTeX, for the kernel equation (MIT license)
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120

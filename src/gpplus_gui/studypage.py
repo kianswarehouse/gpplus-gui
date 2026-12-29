@@ -1,0 +1,496 @@
+"""The Studies page: queue datasets x models, run them one by one, compare in one table.
+
+Left: the study (name, splits, output folder), its datasets and its models, and the job queue.
+Right: Results (median RRMSE / NIS per dataset and model, best per dataset in bold, mean time
+and time per restart), Every fit (one row per fit) and Console (the running job's output).
+
+The study being edited is kept in ``~/.gpplus_gui/study_draft.json``, so it survives a restart.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import asdict
+from pathlib import Path
+from typing import Callable
+
+from nicegui import ui
+
+from . import help as H
+from . import benchmark as bm
+from . import filepicker
+from . import study as S
+from .external_models import EXTERNAL_MODELS, is_installed
+from .numfield import number_field
+
+DRAFT = Path.home() / ".gpplus_gui" / "study_draft.json"
+DEFAULT_OUT = str(Path.home() / "gpplus_gui_projects" / "studies")
+
+
+def _fmt(v, f=".4f") -> str:
+    return "-" if v is None else format(v, f)
+
+
+def load_draft() -> S.Study:
+    try:
+        return S.Study.load(DRAFT)
+    except (OSError, ValueError, TypeError):
+        return S.Study(name="my_study", output_dir=DEFAULT_OUT)
+
+
+class StudyPage:
+    def __init__(self, runner: S.StudyRunner, current_spec: Callable[[], object]):
+        """``current_spec()`` returns the builder's ModelSpec (for "add the builder's data / model")."""
+        self.runner = runner
+        self.current_spec = current_spec
+        self.study = load_draft()
+        self.jobs: list[S.StudyJob] = []
+
+    # ------------------------------------------------------------------ layout
+    def build(self) -> None:
+        with ui.splitter(value=38, limits=(26, 60)).classes("w-full").style("height: calc(100vh - var(--gp-top))") as split:
+            with split.before:
+                with ui.scroll_area().classes("w-full h-full"):
+                    with ui.column().classes("w-full p-3 gap-2"):
+                        self.study_panel()
+                        self.datasets_panel()
+                        self.models_panel()
+                        self.paper_panel()
+                        self.run_panel()
+                        self.queue_panel()
+            with split.after:
+                with ui.column().classes("w-full h-full gap-0"):
+                    with ui.tabs().classes("w-full").props("dense inline-label no-caps align=left") as tabs:
+                        ui.tab("results", label="Results", icon="leaderboard")
+                        ui.tab("fits", label="Every fit", icon="table_rows")
+                        ui.tab("console", label="Console", icon="terminal")
+                    with ui.tab_panels(tabs, value="results").classes("w-full grow").style("overflow: auto") \
+                            .props("keep-alive"):
+                        with ui.tab_panel("results").classes("p-2"):
+                            self.results_panel()
+                        with ui.tab_panel("fits").classes("p-2"):
+                            self.fits_panel()
+                        with ui.tab_panel("console").classes("p-2 h-full"):
+                            self.console = ui.log(max_lines=6000).classes("w-full text-xs bg-grey-1") \
+                                .style("height: calc(100vh - var(--gp-top) - 60px)")
+        ui.timer(0.5, self.tick)
+
+    def save_draft(self) -> None:
+        try:
+            DRAFT.parent.mkdir(parents=True, exist_ok=True)
+            self.study.save(DRAFT)
+        except OSError:
+            pass
+
+    def changed(self) -> None:
+        self.save_draft()
+        self.queue_panel.refresh()
+
+    # ------------------------------------------------------------------ study
+    def study_panel(self) -> None:
+        st = self.study
+        ui.label("Studies").classes("text-lg font-semibold")
+        ui.label("Run every model on every dataset with the same splits, transforms and scores, one fit at a "
+                 "time, and compare them in one table. Each job's script, log and scores are kept in the output "
+                 "folder; finished jobs are skipped when you run the study again.").classes("text-xs text-grey-7")
+        H.in_progress("studies")
+        H.how_to("studies")
+        with ui.row().classes("gap-3 items-end w-full"):
+            ui.input("Study name", on_change=lambda _: self.changed()).bind_value(st, "name") \
+                .props("dense").classes("w-44")
+            number_field("Random splits", bind=(st, "repeats"), min=1, max=100, step=1, format="%d", integer=True,
+                         on_commit=lambda _: self.changed()).props("dense").classes("w-28") \
+                .tooltip("Test splits per dataset (seeds below, counting up). Datasets with a train/test label "
+                         "column run their folds instead.")
+            number_field("First split seed", bind=(st, "seed"), min=0, step=1, format="%d", integer=True,
+                         on_commit=lambda _: self.changed()).props("dense").classes("w-28")
+            number_field("Timeout per job (s)", bind=(st, "timeout_s"), min=10, step=60, format="%g",
+                         on_commit=lambda _: self.changed()).props("dense").classes("w-36")
+        with ui.row().classes("gap-1 items-center w-full no-wrap"):
+            out_in = ui.input("Output folder", on_change=lambda _: self.changed()).bind_value(st, "output_dir") \
+                .props("dense").classes("grow").tooltip("Results go to <output folder>/<study name>/")
+            ui.button(icon="folder_open", on_click=filepicker.browse_into(out_in, "folder", "folder")) \
+                .props("flat dense round").tooltip("Choose the output folder")
+        with ui.row().classes("gap-2 items-center w-full"):
+            self.study_path = ui.input("Study file (.study.json)").props("dense").classes("grow")
+            ui.button("Browse...", icon="search",
+                      on_click=filepicker.browse_into(self.study_path, "open", "study", start=lambda: st.output_dir)) \
+                .props("flat dense no-caps").tooltip("Pick a study file (or the Windows file dialog)")
+            ui.button("Open", icon="folder_open", on_click=self.open_study).props("flat dense no-caps")
+            ui.button("Save", icon="save", on_click=self.save_study).props("flat dense no-caps")
+
+    def open_study(self) -> None:
+        path = (self.study_path.value or "").strip().strip('"')
+        try:
+            self.study = S.Study.load(path)
+        except (OSError, ValueError, TypeError) as exc:
+            ui.notify(f"Cannot open {path}: {exc}", type="negative")
+            return
+        self.save_draft()
+        ui.navigate.reload()
+
+    def save_study(self) -> None:
+        path = (self.study_path.value or "").strip().strip('"')
+        if not path:
+            path = str(Path(self.study.output_dir) / f"{S._safe(self.study.name)}.study.json")
+            self.study_path.set_value(path)
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.study.save(path)
+        ui.notify(f"Saved {path}")
+
+    # ------------------------------------------------------------------ datasets
+    @ui.refreshable
+    def datasets_panel(self) -> None:
+        ui.separator()
+        ui.label(f"Datasets ({len(self.study.datasets)})").classes("font-medium")
+        for i, d in enumerate(self.study.datasets):
+            with ui.row().classes("items-center gap-2 w-full no-wrap"):
+                ui.icon("dataset", size="18px").classes("text-grey-7")
+                ui.label(d.name).classes("text-sm font-medium")
+                src = d.project or f"{d.path}  (y = {d.output})"
+                ui.label(src).classes("text-xs text-grey-7 ellipsis grow min-w-0").tooltip(src)  # min-w-0: long paths shrink
+                ui.button(icon="close", on_click=lambda i=i: self.remove("datasets", i)).props("flat dense round size=sm")
+        with ui.expansion("Add a dataset", icon="add").props("dense").classes("w-full text-sm"):
+            ui.button("Add the Builder's data (roles, transforms, split)", icon="input",
+                      on_click=self.add_builder_dataset).props("flat dense no-caps")
+            ui.label("or a data file: every other numeric column is an input, text columns are categorical") \
+                .classes("text-xs text-grey-7")
+            with ui.row().classes("gap-2 items-end w-full"):
+                name = ui.input("Name").props("dense").classes("w-28")
+                path = ui.input("CSV / Excel / .gpplus.json path").props("dense").classes("grow")
+                ui.button(icon="folder_open", on_click=filepicker.browse_into(path, "open", "study_data")) \
+                    .props("flat dense round").tooltip("Pick the file")
+                out = ui.input("Output column").props("dense").classes("w-28")
+                ui.button(icon="add", on_click=lambda: self.add_file_dataset(name.value, path.value, out.value)) \
+                    .props("flat dense round")
+
+    def add_builder_dataset(self) -> None:
+        spec = self.current_spec()
+        if spec is None or not spec.data.path or spec.output is None:
+            ui.notify("Load data with a file and pick the output in the Builder first.", type="warning")
+            return
+        folder = Path(self.study.output_dir) / S._safe(self.study.name) / "datasets"
+        folder.mkdir(parents=True, exist_ok=True)
+        name = self._unique(spec.name or Path(spec.data.path).stem, [d.name for d in self.study.datasets])
+        path = spec.save(folder / f"{S._safe(name)}.gpplus.json")
+        self.study.datasets.append(S.StudyDataset(name=name, project=str(path)))
+        ui.notify(f"Added dataset {name} (saved as {path.name})")
+        self.datasets_panel.refresh()
+        self.changed()
+
+    def add_file_dataset(self, name: str, path: str, output: str) -> None:
+        path = (path or "").strip().strip('"')
+        if not path:
+            ui.notify("Give the file path.", type="warning")
+            return
+        name = self._unique((name or "").strip() or Path(path).stem.replace(".gpplus", ""),
+                            [d.name for d in self.study.datasets])
+        if path.endswith(".json"):
+            ds = S.StudyDataset(name=name, project=path)
+        elif not (output or "").strip():
+            ui.notify("Give the output column.", type="warning")
+            return
+        else:
+            ds = S.StudyDataset(name=name, path=path, output=output.strip())
+        try:
+            ds.spec()
+        except Exception as exc:
+            ui.notify(f"Cannot use {path}: {exc}", type="negative")
+            return
+        self.study.datasets.append(ds)
+        self.datasets_panel.refresh()
+        self.changed()
+
+    # ------------------------------------------------------------------ models
+    @ui.refreshable
+    def models_panel(self) -> None:
+        ui.separator()
+        ui.label(f"Models ({len(self.study.models)})").classes("font-medium")
+        for i, m in enumerate(self.study.models):
+            with ui.row().classes("items-center gap-2 w-full no-wrap"):
+                ui.icon("hub" if m.kind == "gpplus" else "extension", size="18px") \
+                    .classes("text-primary" if m.kind == "gpplus" else "text-teal")
+                ui.label(m.name).classes("text-sm font-medium")
+                ui.label(self._model_note(m)).classes("text-xs text-grey-7 ellipsis grow min-w-0")
+                ui.button(icon="close", on_click=lambda i=i: self.remove("models", i)).props("flat dense round size=sm")
+        with ui.expansion("Add a model", icon="add").props("dense").classes("w-full text-sm"):
+            with ui.row().classes("gap-2 items-end w-full"):
+                gname = ui.input("Name", placeholder="e.g. matern_linear").props("dense").classes("w-40")
+                ui.button("Add the Builder's GP setup", icon="hub",
+                          on_click=lambda: self.add_builder_model(gname.value)).props("flat dense no-caps") \
+                    .tooltip("The kernel, inits / priors / constraints and trainer from the Builder (not its data)")
+            ui.label("Comparison models (same data, split and scores)").classes("text-xs text-grey-7 mt-1")
+            with ui.row().classes("gap-2 items-end w-full"):
+                options = {k: v[1] + ("" if is_installed(v[2]) else f"  (pip install {v[2]})")
+                           for k, v in EXTERNAL_MODELS.items()}
+                pick = ui.select(options, value="tabpfn", label="Model").props("dense").classes("w-72")
+                ui.button(icon="add", on_click=lambda: self.add_external(pick.value)).props("flat dense round")
+            with ui.row().classes("gap-2 items-end w-full"):
+                cname = ui.input("Name").props("dense").classes("w-28")
+                cpath = ui.input("Your own: module:factory").props("dense").classes("grow") \
+                    .tooltip("factory(**kwargs) returns an object with fit(X, y) and predict(X) -> mean or "
+                             "(mean, std), in the scaled units the GP sees")
+                ckw = ui.input("kwargs (JSON)", value="{}").props("dense").classes("w-32")
+                ui.button(icon="add", on_click=lambda: self.add_custom(cname.value, cpath.value, ckw.value)) \
+                    .props("flat dense round")
+
+    @staticmethod
+    def _model_note(m: S.StudyModel) -> str:
+        if m.kind == "external":
+            return EXTERNAL_MODELS.get(m.model, (m.model, m.model))[1] + (f" {m.kwargs}" if m.kwargs else "")
+        k = m.spec.get("kernel", {})
+        t = m.spec.get("train", {})
+        kind = "composed kernel" if k.get("custom") else k.get("kind", "gaussian")
+        return f"GP+ {kind}, {t.get('optimizer', 'lbfgs')}, {t.get('num_inits', 16)} restarts" + \
+            (f" (from {Path(m.setup).name})" if m.setup else "")
+
+    def add_builder_model(self, name: str) -> None:
+        spec = self.current_spec()
+        if spec is None:
+            return
+        name = self._unique((name or "").strip() or f"gp_{spec.kernel.kind}", [m.name for m in self.study.models])
+        self.study.models.append(S.StudyModel(name=name, kind="gpplus", spec={
+            "kernel": asdict(spec.kernel), "hyper": asdict(spec.hyper), "train": asdict(spec.train)}))
+        self.models_panel.refresh()
+        self.changed()
+
+    def add_external(self, key: str) -> None:
+        if key not in EXTERNAL_MODELS:
+            return
+        _path, _label, package = EXTERNAL_MODELS[key]
+        if not is_installed(package):
+            ui.notify(f"{package} is not installed in this environment (pip install {package}); the job will fail "
+                      "until it is.", type="warning")
+        name = self._unique(key, [m.name for m in self.study.models])
+        self.study.models.append(S.StudyModel(name=name, kind="external", model=key))
+        self.models_panel.refresh()
+        self.changed()
+
+    def add_custom(self, name: str, path: str, kwargs: str) -> None:
+        path = (path or "").strip()
+        if ":" not in path:
+            ui.notify("Write it as module:factory, e.g. my_models:make_xgboost", type="warning")
+            return
+        try:
+            kw = json.loads(kwargs or "{}")
+            assert isinstance(kw, dict)
+        except (ValueError, AssertionError):
+            ui.notify("kwargs must be a JSON object, e.g. {\"n_estimators\": 200}", type="warning")
+            return
+        name = self._unique((name or "").strip() or path.split(":")[-1], [m.name for m in self.study.models])
+        self.study.models.append(S.StudyModel(name=name, kind="external", model=path, kwargs=kw))
+        self.models_panel.refresh()
+        self.changed()
+
+    # ------------------------------------------------------------------ paper experiments
+    @ui.refreshable
+    def paper_panel(self) -> None:
+        from .settings import SETTINGS
+
+        ui.separator()
+        ui.label(f"Paper experiments ({len(self.study.paper)})").classes("font-medium")
+        for i, p in enumerate(self.study.paper):
+            text = "; ".join(f"{k}: {', '.join(map(str, v))}" for k, v in p.filters.items() if v) or "every job"
+            with ui.row().classes("items-center gap-2 w-full no-wrap"):
+                ui.icon("science", size="18px").classes("text-brown")
+                ui.label(p.name).classes("text-sm font-medium")
+                ui.label(text + (f"; {p.num_runs} runs" if p.num_runs else "")).classes("text-xs text-grey-7 ellipsis grow")
+                ui.button(icon="close", on_click=lambda i=i: self.remove("paper", i)).props("flat dense round size=sm")
+        with ui.expansion("Add paper experiments", icon="add").props("dense").classes("w-full text-sm"):
+            repo = SETTINGS.bench_repo or "not set (gear button > Benchmarks)"
+            ui.label(f"Jobs of the experiments repository ({repo}), run as the Benchmarks page runs them, after the "
+                     "jobs above. Results are saved in the study folder; the repository's own results stay as they "
+                     "are. Leave a filter empty for every value.").classes("text-xs text-grey-7")
+            labels = bm.RegressionSuite.MODEL_LABELS
+            with ui.row().classes("gap-2 items-end w-full"):
+                name = ui.input("Name").props("dense").classes("w-28")
+                problems = ui.input("Problems", placeholder="wing, borehole").props("dense").classes("grow")
+                models = ui.select(labels, multiple=True, label="Models").props("dense use-chips").classes("w-64")
+            with ui.row().classes("gap-2 items-end w-full"):
+                sizes = ui.input("Training sizes (x D)", placeholder="10, 20").props("dense").classes("w-36")
+                noise = ui.input("Noise levels", placeholder="0").props("dense").classes("w-28")
+                sections = ui.select(bm.RegressionSuite.SECTION_LABELS, multiple=True, label="Sections") \
+                    .props("dense use-chips").classes("w-48")
+                runs = number_field("Runs per job", min=1, step=1, format="%d", integer=True) \
+                    .props("dense clearable").classes("w-28").tooltip("Empty: the repository's number")
+                ui.button(icon="add", on_click=lambda: self.add_paper(
+                    name.value, problems.value, models.value, sizes.value, noise.value, sections.value,
+                    runs.value)).props("flat dense round")
+
+    def add_paper(self, name, problems, models, sizes, noise, sections, runs) -> None:
+        def items(text, cast=str):
+            out = []
+            for x in (text or "").replace(";", ",").split(","):
+                x = x.strip()
+                if x:
+                    try:
+                        out.append(cast(x))
+                    except ValueError:
+                        out.append(x)
+            return out
+
+        filters = {"section": list(sections or []), "problem": items(problems), "model": list(models or []),
+                   "train_size": items(sizes, int), "noise": items(noise, float)}
+        filters["noise"] = [int(v) if isinstance(v, float) and v.is_integer() else v for v in filters["noise"]]
+        filters = {k: v for k, v in filters.items() if v}
+        if not filters:
+            ui.notify("Pick at least one filter, or it would run the whole paper.", type="warning")
+            return
+        label = (name or "").strip() or "_".join(filters.get("problem", []) or filters.get("model", []) or ["paper"])
+        self.study.paper.append(S.StudyPaperSet(name=self._unique(label, [p.name for p in self.study.paper]),
+                                                filters=filters, num_runs=int(runs) if runs else None))
+        self.paper_panel.refresh()
+        self.changed()
+
+    def remove(self, what: str, i: int) -> None:
+        getattr(self.study, what).pop(i)
+        {"datasets": self.datasets_panel, "models": self.models_panel, "paper": self.paper_panel}[what].refresh()
+        self.changed()
+
+    @staticmethod
+    def _unique(name: str, taken: list[str]) -> str:
+        base, k = S._safe(name), 2
+        out = base
+        while out in taken:
+            out, k = f"{base}_{k}", k + 1
+        return out
+
+    # ------------------------------------------------------------------ run
+    def run_panel(self) -> None:
+        ui.separator()
+        with ui.row().classes("gap-2 items-center"):
+            self.run_btn = ui.button("Run study", icon="play_arrow", on_click=self.start).props("no-caps")
+            self.skip_btn = ui.button("Skip job", icon="skip_next", on_click=self.runner.skip).props("flat no-caps")
+            self.stop_btn = ui.button("Stop", icon="stop", on_click=self.stop).props("flat no-caps color=negative")
+            self.rerun = ui.switch("Rerun finished jobs").props("dense") \
+                .tooltip("Off: jobs with scores in the output folder are read back, not run again")
+        self.status = ui.label("").classes("text-xs text-grey-7")
+
+    def start(self) -> None:
+        if self.runner.running:
+            ui.notify("The study is already running.", type="warning")
+            return
+        if not ((self.study.datasets and self.study.models) or self.study.paper):
+            ui.notify("Add at least one dataset and one model, or paper experiments.", type="warning")
+            return
+        from .settings import SETTINGS
+
+        self.save_draft()
+        self.console.clear()
+        self.jobs = self.runner.start(self.study, skip_finished=not self.rerun.value,
+                                      env={"GPPLUS_VERBOSITY": SETTINGS.verbosity})
+        self.queue_panel.refresh()
+
+    def stop(self) -> None:
+        self.runner.stop()
+        ui.notify("Stopping the running job; the rest stay queued.")
+
+    # ------------------------------------------------------------------ queue
+    @ui.refreshable
+    def queue_panel(self) -> None:
+        jobs = self.jobs or self._preview_jobs()
+        if not jobs:
+            return
+        ui.separator()
+        ui.label(f"Queue: {len(jobs)} jobs").classes("font-medium")
+        cols = [{"name": "status", "label": "", "field": "status", "align": "left"},
+                {"name": "label", "label": "Job", "field": "label", "align": "left"},
+                {"name": "rrmse", "label": "RRMSE", "field": "rrmse", "align": "right"},
+                {"name": "time", "label": "Time", "field": "time", "align": "right"}]
+        self.queue_table = ui.table(columns=cols, rows=self.queue_rows(jobs), row_key="key") \
+            .props("dense flat wrap-cells").classes("w-full text-xs")
+        self.queue_table.add_slot("body-cell-status", r'''
+            <q-td :props="props">
+              <q-icon :name="props.row.icon" :color="props.row.color" size="18px">
+                <q-tooltip>{{ props.row.status }}{{ props.row.message ? ': ' + props.row.message : '' }}</q-tooltip>
+              </q-icon>
+            </q-td>''')
+
+    def _preview_jobs(self) -> list[S.StudyJob]:
+        try:
+            jobs = self.study.jobs()
+        except Exception:
+            jobs = []
+        for p in self.study.paper:  # the repository lists these jobs when the study reaches them
+            jobs.append(S.StudyJob(dataset=S.StudyDataset(f"paper: {p.name}"),
+                                   model=S.StudyModel("jobs listed when it runs", kind="paper"),
+                                   repeat=0, data_spec=None, seed=0))
+        return jobs
+
+    def queue_rows(self, jobs) -> list[dict]:
+        rows = []
+        for j in jobs:
+            rr = [r["RRMSE"] for r in j.rows if r.get("RRMSE") is not None]
+            elapsed = (j.ended or time.time()) - j.started if j.started else None
+            rows.append({"key": j.key, "label": j.label, "status": j.status,
+                         "icon": bm.STATUS_ICONS.get(j.status, "help"), "color": bm.STATUS_COLORS.get(j.status, "grey"),
+                         "message": j.error, "rrmse": _fmt(sum(rr) / len(rr)) if rr else "",
+                         "time": bm.fmt_duration(elapsed)})
+        return rows
+
+    # ------------------------------------------------------------------ results
+    @ui.refreshable
+    def results_panel(self) -> None:
+        rows = S.summary(self.jobs)
+        if not rows:
+            ui.label("Run the study to see median RRMSE and NIS per dataset and model here. The best median RRMSE "
+                     "of each dataset is in bold.").classes("text-sm text-grey-7")
+            return
+        cols = [{"name": k, "label": lab, "field": k, "align": "left" if k in ("dataset", "model") else "right",
+                 "sortable": True}
+                for k, lab in (("dataset", "Dataset"), ("model", "Model"), ("fits", "Fits"),
+                               ("rrmse", "RRMSE (median)"), ("rrmse_iqr", "IQR"), ("nis", "NIS (median)"),
+                               ("coverage", "95% coverage"), ("time", "Train time (mean)"),
+                               ("per_restart", "Time per restart"))]
+        out = [{"key": f"{r['dataset']}|{r['model']}", "dataset": r["dataset"], "model": r["model"], "fits": r["fits"],
+                "rrmse": _fmt(r["RRMSE_median"]), "rrmse_iqr": _fmt(r["RRMSE_iqr"]), "nis": _fmt(r["NIS_median"]),
+                "coverage": _fmt(r["coverage_mean"], ".0%"), "time": bm.fmt_duration(r["time_mean_s"]),
+                "per_restart": bm.fmt_duration(r["time_per_restart_s"]), "best": r["best_RRMSE"]} for r in rows]
+        t = ui.table(columns=cols, rows=out, row_key="key").props("dense flat").classes("w-full text-xs")
+        t.add_slot("body-cell-rrmse", r'''
+            <q-td :props="props" :class="props.row.best ? 'text-weight-bold text-positive' : ''">{{ props.value }}</q-td>''')
+        folder = Path(self.study.output_dir) / S._safe(self.study.name)
+        ui.label(f"Saved as {folder / 'summary.csv'} and results.csv (one row per fit).").classes("text-xs text-grey-6")
+
+    @ui.refreshable
+    def fits_panel(self) -> None:
+        rows = S.flat_rows(self.jobs)
+        if not rows:
+            ui.label("One row per fit (per split or fold) appears here.").classes("text-sm text-grey-7")
+            return
+        keys = ["dataset", "model", "repeat", "fold", "RRMSE", "NIS", "coverage", "time_s", "time_per_restart_s",
+                "n_restarts", "n_train", "n_test"]
+        cols = [{"name": k, "label": k, "field": k, "sortable": True,
+                 "align": "left" if k in ("dataset", "model") else "right"} for k in keys]
+        out = []
+        for i, r in enumerate(rows):
+            row = {"key": i}
+            for k in keys:
+                v = r.get(k)
+                row[k] = _fmt(v, ".4g") if isinstance(v, float) else ("" if v is None else v)
+            out.append(row)
+        ui.table(columns=cols, rows=out, row_key="key").props("dense flat").classes("w-full text-xs")
+
+    # ------------------------------------------------------------------ timer
+    def tick(self) -> None:
+        for line in self.runner.drain():
+            self.console.push(line)
+        running = self.runner.running
+        self.run_btn.set_enabled(not running)
+        self.skip_btn.set_visibility(running)
+        self.stop_btn.set_visibility(running)
+        if not self.jobs:
+            return
+        done = sum(j.status not in ("queued", "running") for j in self.jobs)
+        cur = self.runner.current
+        self.status.set_text(f"{done}/{len(self.jobs)} jobs done" + (f"; running {cur.label}" if cur else ""))
+        if hasattr(self, "queue_table"):
+            self.queue_table.rows = self.queue_rows(self.jobs)
+            self.queue_table.update()
+        n_rows = sum(len(j.rows) for j in self.jobs)
+        if n_rows != getattr(self, "_shown_rows", -1) or (not running and getattr(self, "_was_running", False)):
+            self._shown_rows = n_rows
+            self.results_panel.refresh()
+            self.fits_panel.refresh()
+        self._was_running = running
