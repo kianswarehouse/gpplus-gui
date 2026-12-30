@@ -45,7 +45,7 @@ gpplus-gui = "gpplus_gui.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-gpplus_gui = ["static/katex/*", "static/katex/fonts/*"]  # KaTeX, for the kernel equation (MIT license)
+gpplus_gui = ["static/katex/*", "static/katex/fonts/*", "static/help/*"]  # KaTeX, for the kernel equation (MIT license)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

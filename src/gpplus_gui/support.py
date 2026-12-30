@@ -190,11 +190,13 @@ def open_dialog(tab: str = "help", repo: Optional[str] = None) -> None:
                     with ui.expansion(sec["title"], value=False).classes("w-full") \
                             .props("dense header-class='text-subtitle2'"):
                         ui.markdown(sec["text"]).classes("text-sm")
+                        H.pictures(key)
                 ui.label("Page by page").classes("text-subtitle1 font-medium mt-3")
                 for key, sec in H.SECTIONS.items():
                     with ui.expansion(sec["title"], value=key == "overview").classes("w-full") \
                             .props("dense header-class='text-subtitle2'"):
                         ui.markdown(sec["text"]).classes("text-sm")
+                        H.pictures(key)
                 with ui.expansion("Still in progress", icon="construction").classes("w-full") \
                         .props("dense header-class='text-subtitle2'"):
                     for note in H.IN_PROGRESS.values():

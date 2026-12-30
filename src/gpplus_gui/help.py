@@ -128,10 +128,35 @@ IN_PROGRESS = {
     "benchmarks": "The Benchmarks page is still being worked on: the job list, comparisons and output folders may change.",
     "data_priors": "Data-informed priors are not available yet.",
     "metric_rules": "Custom metric rules for the Results table are not available yet.",
-    "help_pictures": "This help is text only for now; pictures will follow.",
     "average_view": "With restart averaging on, the Training view still shows the restarts and the selected one; the "
                     "averaged scores are in the console and the study results.",
 }
+
+
+# Pictures shown under a help section (static/help/*.webp, from the README screenshots): key -> [(file, caption)].
+PICTURES = {
+    "data": [("builder_data", "1. Data: the table as a heat map, one column per input")],
+    "gp": [("builder_kernel", "2. GP setup: the kernel and its prior covariance"),
+           ("builder_composer", "The kernel composer and the kernel written out")],
+    "trainer": [("builder_trainer", "3. Trainer setup: optimizer, restarts, recording")],
+    "training": [("training_view", "The Training view after a run")],
+    "studies": [("studies_results", "Studies: one row per dataset and model")],
+    "benchmarks": [("benchmarks", "Benchmarks")],
+    "settings": [("settings", "Settings")],
+    "model": [("builder_kernel", "Kernel and covariance"), ("builder_inits", "Inits, priors and constraints")],
+    "projects": [("projects_open", "Opening a project")],
+    "runs": [("training_view", "The Training view: Predict, Table and per-plot export are in its toolbar")],
+}
+
+
+def pictures(key: str) -> None:
+    """The section's pictures (if any), small, each with a caption."""
+    from .composer import STATIC
+
+    for name, caption in PICTURES.get(key, []):
+        with ui.column().classes("gap-0 items-center w-full my-1"):
+            ui.image(f"{STATIC}/help/{name}.webp").classes("rounded border").style("max-width: 760px; width: 100%")
+            ui.label(caption).classes("text-xs text-grey-7")
 
 
 def how_to(key: str) -> None:
