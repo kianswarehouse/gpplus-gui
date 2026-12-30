@@ -28,4 +28,5 @@ def mixed_spec(mixed_df, tmp_path):
     spec.data.path = str(path)
     spec.set_role("src", "source")
     spec.train.num_inits = 1
+    spec.train.recording = "full"  # these tests check the full history (test curves); light has its own tests
     return spec

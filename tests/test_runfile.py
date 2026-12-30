@@ -217,3 +217,19 @@ def test_old_files_with_every_restarts_predictions(tmp_path):
     manifest["test"]["prediction_rows"] = "selected"
     p = save_run(tmp_path / "new.gprun", manifest, {"test_mean": preds[2:]})
     assert load_run(p).prediction("test_mean").tolist() == [4, 5]
+
+
+def test_light_recording_end_to_end(mixed_spec, tmp_path):
+    """Light recording: every 5th iteration, no test curves; the skipped plots show a note instead."""
+    from gpplus_gui import trainlayout, trainviz
+
+    mixed_spec.train.recording = "light"
+    mixed_spec.train.num_inits = 2
+    (tmp_path / "m.py").write_text(generate_script(mixed_spec), encoding="utf-8")
+    out = subprocess.run([sys.executable, "m.py"], cwd=tmp_path, capture_output=True, text=True, timeout=600)
+    assert out.returncode == 0, out.stderr[-2000:]
+    run = load_run(tmp_path / f"{mixed_spec.name}.gprun")
+    assert trainviz.light_recording(run) and "test_curve_offsets" not in run
+    charts = trainlayout.all_charts(run)
+    assert "Not recorded" in charts["rrmse_vs_iter"]["graphic"][0]["style"]["text"]
+    assert run.restarts and charts["parity"]["series"]
