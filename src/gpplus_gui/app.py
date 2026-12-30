@@ -4046,7 +4046,7 @@ class MainPage:
                     ui.label("Rows under the table: mean / median over the folds, each with or without ± std "
                              "(for the shown columns)").classes("text-xs text-grey-7 w-80")
                     self._agg_grid("table")
-                    ui.label("Custom metric rules: coming soon").classes("text-xs text-grey-6 mt-1")
+                    H.planned("custom_metrics")
         with ui.button("Export", icon="ios_share").props("flat dense no-caps size=sm color=grey-8"):
             with ui.menu():
                 ui.menu_item("Download CSV", on_click=lambda: self.export_table("csv"))

@@ -96,6 +96,7 @@ class StudyPage:
                  "folder; finished jobs are skipped when you run the study again.").classes("text-xs text-grey-7")
         H.in_progress("studies")
         H.how_to("studies")
+        H.planned("comparison")
         with ui.row().classes("gap-3 items-end w-full"):
             ui.input("Study name", on_change=lambda _: self.changed()).bind_value(st, "name") \
                 .props("dense").classes("w-44")
@@ -154,6 +155,10 @@ class StudyPage:
         with ui.expansion("Add a dataset", icon="add").props("dense").classes("w-full text-sm"):
             ui.button("Add the Builder's data (roles, transforms, split)", icon="input",
                       on_click=self.add_builder_dataset).props("flat dense no-caps")
+            with ui.row().classes("gap-2 items-end w-full"):
+                ui.button("From an experiment (.gpexp)...", icon="science",
+                          on_click=lambda: self.pick_experiment("dataset")).props("flat dense no-caps") \
+                    .tooltip("The experiment's data with its roles, transforms and split")
             ui.label("or a data file: every other numeric column is an input, text columns are categorical") \
                 .classes("text-xs text-grey-7")
             with ui.row().classes("gap-2 items-end w-full"):
@@ -164,6 +169,42 @@ class StudyPage:
                 out = ui.input("Output column").props("dense").classes("w-28")
                 ui.button(icon="add", on_click=lambda: self.add_file_dataset(name.value, path.value, out.value)) \
                     .props("flat dense round")
+
+    async def pick_experiment(self, what: str, name: str = "") -> None:
+        from . import experiment as E
+
+        path = await filepicker.pick("open", "experiment")
+        if not path:
+            return
+        try:
+            info = E.read_info(path)
+            from .spec import ModelSpec
+
+            spec = ModelSpec.from_dict(dict(info["spec"]))
+        except Exception as exc:  # noqa: BLE001
+            ui.notify(f"Cannot use {Path(path).name}: {exc}", type="negative")
+            return
+        stem = Path(path).name[: -len(E.SUFFIX)]
+        if what == "model":
+            mname = self._unique((name or "").strip() or stem, [m.name for m in self.study.models])
+            self.study.models.append(S.StudyModel(name=mname, kind="gpplus", spec={
+                "kernel": asdict(spec.kernel), "hyper": asdict(spec.hyper), "train": asdict(spec.train)}))
+            self.models_panel.refresh()
+        else:
+            data = (info.get("data") or {}).get("file")
+            if not data or spec.output is None:
+                ui.notify("That experiment has no saved data or no output column.", type="warning")
+                return
+            folder = Path(self.study.output_dir) / S._safe(self.study.name) / "datasets"
+            folder.mkdir(parents=True, exist_ok=True)
+            spec.data.path = str(E.unpack(path) / data)  # the experiment's own copy of the data
+            spec.data.sheet, spec.data.header_row = None, 0
+            dname = self._unique(stem, [d.name for d in self.study.datasets])
+            saved = spec.save(folder / f"{S._safe(dname)}.gpplus.json")
+            self.study.datasets.append(S.StudyDataset(name=dname, project=str(saved)))
+            self.datasets_panel.refresh()
+        ui.notify(f"Added {stem}")
+        self.changed()
 
     def add_builder_dataset(self) -> None:
         spec = self.current_spec()
@@ -220,6 +261,10 @@ class StudyPage:
                 ui.button("Add the Builder's GP setup", icon="hub",
                           on_click=lambda: self.add_builder_model(gname.value)).props("flat dense no-caps") \
                     .tooltip("The kernel, inits / priors / constraints and trainer from the Builder (not its data)")
+                ui.button("From an experiment...", icon="science",
+                          on_click=lambda: self.pick_experiment("model", gname.value)).props("flat dense no-caps") \
+                    .tooltip("The GP setup (kernel, inits / priors / constraints, trainer) saved in an experiment "
+                             "file, so several saved setups can be compared on the same datasets")
             ui.label("Comparison models (same data, split and scores)").classes("text-xs text-grey-7 mt-1")
             with ui.row().classes("gap-2 items-end w-full"):
                 options = {k: v[1] + ("" if is_installed(v[2]) else f"  (pip install {v[2]})")

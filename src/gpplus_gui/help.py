@@ -153,6 +153,35 @@ def in_progress(key: str, dense: bool = False) -> None:
             ui.label(IN_PROGRESS[key]).classes("text-xs text-grey-9")
 
 
+PLANNED = {
+    "comparison": (
+        "Set up a comparison study",
+        "Today a study already compares several GP+ setups (from the Builder or from experiment files) with "
+        "TabPFN, scikit-learn GP, a random forest, a mean baseline or your own module:factory model on the same "
+        "splits and scores. Planned: a guided setup that makes the grid for you (one kernel with several trainer "
+        "settings, several kernels with one trainer, ...), importing already-trained GP models (a saved GP+ "
+        "model or a scikit-learn GP) without refitting, neural networks as a built-in model, and the results "
+        "straight into the table designer.",
+    ),
+    "custom_metrics": (
+        "Your own test metrics in the GUI",
+        "Planned: write a metric as a small Python function of (y_true, mean, std) and use it as a table column. "
+        "Today, add one entry to gpplus_gui.metrics.METRICS.",
+    ),
+}
+
+
+def planned(key: str) -> None:
+    """A grey "Planned" card: a feature that is designed but not built yet."""
+    title, text = PLANNED[key]
+    with ui.row().classes("items-start no-wrap gap-2 w-full rounded px-2 py-1 gp-soft") \
+            .style("border:1px dashed #9aa1ab"):
+        ui.badge("Planned", color="grey-7").props("rounded")
+        with ui.column().classes("gap-0"):
+            ui.label(title).classes("text-xs font-medium")
+            ui.label(text).classes("text-xs text-grey-7")
+
+
 def more_options_line() -> None:
     """One small line when the installed GP+ lacks options (they are hidden); click for what and how."""
     from . import capabilities as caps
