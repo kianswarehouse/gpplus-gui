@@ -36,7 +36,7 @@ def launch(X=None, y=None, *, x_names: Optional[Sequence[str]] = None, y_name: s
     import sys
     from pathlib import Path
 
-    from . import app
+    from . import app, pagecommon
     from .__main__ import RESTART_EXIT_CODE, RESUME_ENV
     from .data import frame_from_arrays
     from .settings import SETTINGS
@@ -63,11 +63,11 @@ def launch(X=None, y=None, *, x_names: Optional[Sequence[str]] = None, y_name: s
     try:
         app.run_app(native=native, port=port, show=not (resumed and not native))  # a browser tab reconnects by itself
     except Exception:  # noqa: BLE001
-        if not app.RESTART_REQUESTED:
+        if not pagecommon.RESTART_REQUESTED:
             raise
         # The session was saved before the restart began: a failure while closing must not stop it.
         import traceback
         traceback.print_exc()
         print("[gpplus-gui] The server failed while closing; restarting anyway.", flush=True)
-    if app.RESTART_REQUESTED:
+    if pagecommon.RESTART_REQUESTED:
         sys.exit(RESTART_EXIT_CODE)
