@@ -932,6 +932,7 @@ class TrainingMixin:
                     .tooltip("Untick every fold")
 
     def stop_script(self) -> None:
+        self.stopped_by_user = True  # the bar then says "Stopped", not "failed"
         self.runner.stop()
         self.log("[stopped by user]")
 

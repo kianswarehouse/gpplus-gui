@@ -80,11 +80,12 @@ class ConsoleMixin:
             self.run_status.text = "running..."
             self.poll_live()
         elif self.run_status.text == "running...":
-            self.run_status.text = f"finished (exit code {self.runner.return_code})"
-            self.last_exit = self.runner.return_code
+            stopped = getattr(self, "stopped_by_user", False)
+            self.run_status.text = "stopped" if stopped else f"finished (exit code {self.runner.return_code})"
+            self.last_exit = "stopped" if stopped else self.runner.return_code
             self.end_live()
             self.after_run()
-            if self.last_exit not in (None, 0) and not self.console_open:
+            if self.last_exit not in (None, 0, "stopped") and not self.console_open:
                 self.set_console_open(True)  # the error is in the console
             self.refresh_bar_status()
         if hasattr(self, "run_button"):
@@ -202,6 +203,7 @@ class ConsoleMixin:
             self.runner.start(path, cwd=self.s.out_dir, env=env)
             self.run_status.text = "running..."
             self.last_exit = None
+            self.stopped_by_user = False
             self.refresh_bar_status()
         except Exception as exc:  # noqa: BLE001
             self.fail("Could not start the script", exc)

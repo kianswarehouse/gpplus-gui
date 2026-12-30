@@ -358,6 +358,9 @@ class MainPage(ShellMixin, ToolsMixin, UpdatesMixin, BuilderMixin, HyperStepMixi
             secs = time.time() - self.run_started if self.run_started else 0
             icon, color, text = "hourglass_top", "teal-8", f"Running · {_secs(secs)}"
             tip = "The script is running; its output is in the console. Stop ends it."
+        elif getattr(self, "last_exit", None) == "stopped":
+            icon, color, text = "stop_circle", "grey-7", "Stopped (nothing saved from that run)"
+            tip = "You stopped the run. Run starts it again."
         elif getattr(self, "last_exit", None) not in (None, 0):
             icon, color, text = "error", "negative", f"Last run failed (exit code {self.last_exit})"
             tip = "See the console for the error."
