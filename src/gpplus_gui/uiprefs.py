@@ -45,6 +45,7 @@ class UiPrefs:
     open_sections: str = "data"  # builder sections left open (comma-separated SECTIONS keys; "stepper" style)
     dark: bool = False  # night mode (sun / moon button in the header, Settings > Layout)
     dismissed_notice: str = ""  # GUI version whose early-development notice was closed
+    show_start: bool = True  # the start page when the app opens (View > Start page any time)
     open_steps: str = "data.load"  # sub-sections left open ("section.step", comma-separated; "dropdowns" style)
     # Settings > Layout
     console_start: str = "folded"  # the console starts as a one-line bar, so the plots get the height

@@ -977,6 +977,7 @@ class MainPage:
         self._history_df = id(self.s.df)
         self.history.record(self.s.spec)
         ui.timer(0.5, self._record_history)
+        add("view.start", "Start page", "View", self.start_page, "ctrl+shift+h", hint="welcome recent examples new")
         add("view.explorer", "Experiment explorer (side panel)", "View", self.toggle_explorer, "ctrl+b",
             hint="experiments sidebar list")
         self.build_explorer()
@@ -998,6 +999,15 @@ class MainPage:
         sh.set_status("gp", gp)
         self.update_status()
         ui.timer(1.0, self.update_status)
+        if self.prefs.show_start and not getattr(MainPage, "_start_shown", False):
+            MainPage._start_shown = True  # once per app start, not on every page reload
+            client = ui.context.client
+
+            async def show_start():
+                await client.connected()  # a dialog opened before the browser is connected is lost
+                with client:
+                    self.start_page()
+            ui.timer(0.3, show_start, once=True)
 
     def _record_history(self) -> None:
         """Keep an undo step when the builder settings changed (new data starts a new history)."""
@@ -1132,6 +1142,87 @@ class MainPage:
         tabledialog.open_designer({f"{len(picked)} ticked experiments": lambda: tabledesign.experiment_rows(picked)},
                                   self.s.out_dir, self.s.spec.name, log=self.log,
                                   initial=tabledesign.TableDesign(columns=self.table_columns(), row_title="Experiment"))
+
+    WHATS_NEW = [
+        "Experiments: one file with the setup, data and trained model; open it to see the results without retraining",
+        "Command palette (Ctrl+K), keyboard shortcuts (Ctrl+/), status bar, experiment explorer (Ctrl+B)",
+        "Recording: light by default (cheaper logging); full keeps the test curves",
+        "Predict on a new data file; export any plot with paper / slide presets; table designer with LaTeX",
+        "The GP as matrices (Covariance view), undo / redo, custom test metrics, guided comparison studies",
+    ]
+    EXAMPLES = [("wing", "Wing weight (10 inputs)", 60), ("borehole", "Borehole (8 inputs)", 60),
+                ("sine_1d", "Sine, 1 input (see the fit)", 15)]
+
+    def start_page(self) -> None:
+        """Start page: recent experiments and projects, examples to try, and what is new."""
+        from . import __version__
+
+        recent_exp = filepicker.RECENT.get("experiment")[:6]
+        recent_prj = filepicker.RECENT.get("project")[:6]
+        with ui.dialog() as dialog, ui.card().style("width: min(58rem, 95vw); max-width: 95vw; max-height: 90vh"):
+            with ui.row().classes("w-full items-center"):
+                ui.label("GP+ GUI").classes("text-h5 font-semibold")
+                ui.badge(f"{__version__} beta", color="orange").props("rounded")
+                ui.space()
+                ui.button(icon="close", on_click=dialog.close).props("flat dense round")
+            ui.label("Build, train and understand Gaussian process models with GP+.").classes("text-sm text-grey-7")
+            with ui.row().classes("w-full no-wrap gap-6 items-start"):
+                with ui.column().classes("gap-1").style("flex: 1 1 0; min-width: 0"):
+                    ui.label("Start").classes("text-subtitle2 font-medium")
+                    for icon, text, fn in (("note_add", "New model (load a data file)", self.confirm_new_session),
+                                           ("folder_open", "Open a project...", self.open_project_dialog),
+                                           ("science", "Experiments...", self.experiments_dialog),
+                                           ("menu_book", "Help & guide (F1)", lambda: support.open_dialog())):
+                        ui.button(text, icon=icon, on_click=lambda fn=fn: (dialog.close(), fn())) \
+                            .props("flat dense no-caps align=left").classes("w-full")
+                    ui.label("Examples (generated test problems)").classes("text-subtitle2 font-medium mt-2")
+                    for problem, label, n in self.EXAMPLES:
+                        if problem in synthetic.PROBLEMS:
+                            ui.button(label, icon="auto_awesome",
+                                      on_click=lambda p=problem, n=n: (dialog.close(), self.load_example(p, n))) \
+                                .props("flat dense no-caps align=left").classes("w-full")
+                with ui.column().classes("gap-1").style("flex: 1 1 0; min-width: 0"):
+                    ui.label("Recent experiments").classes("text-subtitle2 font-medium")
+                    if not recent_exp:
+                        ui.label("None yet").classes("text-xs text-grey-6")
+                    for p in recent_exp:
+                        ui.button(p.name, icon="science", on_click=lambda p=p: (dialog.close(), self.open_experiment(p))) \
+                            .props("flat dense no-caps align=left").classes("w-full").tooltip(str(p))
+                    ui.label("Recent projects").classes("text-subtitle2 font-medium mt-2")
+                    if not recent_prj:
+                        ui.label("None yet").classes("text-xs text-grey-6")
+                    for p in recent_prj:
+                        ui.button(p.name, icon="description",
+                                  on_click=lambda p=p: (dialog.close(), self.open_project_path(str(p)))) \
+                            .props("flat dense no-caps align=left").classes("w-full").tooltip(str(p))
+                with ui.column().classes("gap-1").style("flex: 1 1 0; min-width: 0"):
+                    ui.label("What's new").classes("text-subtitle2 font-medium")
+                    for line in self.WHATS_NEW:
+                        ui.label("• " + line).classes("text-xs")
+                    ui.label("Tip: Ctrl+K finds any command.").classes("text-xs text-grey-7 mt-2")
+            ui.checkbox("Show this page when the app opens", value=self.prefs.show_start,
+                        on_change=lambda e: self.prefs.update(show_start=bool(e.value))).props("dense") \
+                .classes("text-sm")
+        dialog.open()
+
+    def load_example(self, problem: str, n_train: int) -> None:
+        g = self.gen
+        g.problem, g.n_train, g.n_test, g.n_folds = problem, n_train, 200, 1
+        self.generate_data()
+
+    def open_project_path(self, path: str) -> None:
+        try:
+            self._suspend = True
+            self.s.open_project(path)
+        except Exception as exc:  # noqa: BLE001
+            self._suspend = False
+            self.fail("Could not open the project", exc)
+            return
+        self._suspend = False
+        filepicker.RECENT.add("project", path)
+        self.s.changed()
+        self.log(f"Opened project {path}")
+        ui.navigate.reload()
 
     def predict_dialog(self) -> None:
         """Predict with the shown run on a new file: pick, check, preview, export CSV (predictnew.py)."""
