@@ -526,13 +526,41 @@ class StudyPage:
                 {"name": "rrmse", "label": "RRMSE", "field": "rrmse", "align": "right"},
                 {"name": "time", "label": "Time", "field": "time", "align": "right"}]
         self.queue_table = ui.table(columns=cols, rows=self.queue_rows(jobs), row_key="key") \
-            .props("dense flat wrap-cells").classes("w-full text-xs")
+            .props("dense flat wrap-cells").classes("w-full text-xs cursor-pointer")
+        self.queue_table.on("rowClick", lambda e: self.job_files_dialog(e.args[1].get("key")))
         self.queue_table.add_slot("body-cell-status", r'''
             <q-td :props="props">
               <q-icon :name="props.row.icon" :color="props.row.color" size="18px">
                 <q-tooltip>{{ props.row.status }}{{ props.row.message ? ': ' + props.row.message : '' }}</q-tooltip>
               </q-icon>
             </q-td>''')
+
+    def job_files_dialog(self, key: str) -> None:
+        """A job's log, script and scores (click a row of the queue)."""
+        job = next((j for j in (self.jobs or []) if j.key == key), None)
+        if job is None:
+            ui.notify("Run the study first: the files appear once the job has run.", type="info")
+            return
+        folder = job.folder(Path(self.study.output_dir) / S._safe(self.study.name))
+        with ui.dialog() as d, ui.card().style("width: min(70rem, 96vw); max-width: 96vw; max-height: 90vh"):
+            with ui.row().classes("w-full items-center"):
+                ui.label(job.label).classes("text-base font-medium")
+                ui.label(f"({job.status})").classes("text-sm text-grey-7")
+                ui.space()
+                ui.button(icon="close", on_click=d.close).props("flat dense round")
+            ui.label(str(folder)).classes("text-xs text-grey-7 break-all")
+            if job.error:
+                ui.label(job.error).classes("text-sm text-negative")
+            with ui.tabs().props("dense no-caps align=left") as tabs:
+                tl, ts, tc = ui.tab("Log"), ui.tab("Script"), ui.tab("Scores")
+            with ui.tab_panels(tabs, value=tl).classes("w-full"):
+                for tab, name, lang in ((tl, "log.txt", "text"), (ts, "script.py", "python"), (tc, "scores.jsonl", "json")):
+                    with ui.tab_panel(tab).classes("p-0"):
+                        f = folder / name
+                        text = f.read_text(encoding="utf-8", errors="replace")[-200_000:] if f.exists() else \
+                            f"({name} is not there yet)"
+                        ui.code(text, language=lang).classes("w-full text-xs").style("max-height: 60vh; overflow: auto")
+        d.open()
 
     def _preview_jobs(self) -> list[S.StudyJob]:
         try:
@@ -577,6 +605,7 @@ class StudyPage:
         t = ui.table(columns=cols, rows=out, row_key="key").props("dense flat").classes("w-full text-xs")
         t.add_slot("body-cell-rrmse", r'''
             <q-td :props="props" :class="props.row.best ? 'text-weight-bold text-positive' : ''">{{ props.value }}</q-td>''')
+        self.results_chart(rows)
         folder = Path(self.study.output_dir) / S._safe(self.study.name)
         with ui.row().classes("items-center gap-2"):
             ui.label(f"Saved as {folder / 'summary.csv'} and results.csv (one row per fit).") \
@@ -585,6 +614,34 @@ class StudyPage:
                 .props("flat dense no-caps size=sm") \
                 .tooltip("Pick the columns and their order, or a datasets × models table of one score; export CSV, "
                          "Markdown or LaTeX")
+
+    def results_chart(self, rows: list[dict]) -> None:
+        """Median test RRMSE per dataset (groups) and model (bars), IQR in the tooltip; log scale."""
+        models = list(dict.fromkeys(r["model"] for r in rows))
+        datasets = list(dict.fromkeys(r["dataset"] for r in rows))
+        at = {(r["dataset"], r["model"]): r for r in rows}
+        series = []
+        for m in models:
+            data = []
+            for ds in datasets:
+                r = at.get((ds, m))
+                v = r.get("RRMSE_median") if r else None
+                data.append({"value": v, "iqr": r.get("RRMSE_iqr") if r else None} if v is not None else None)
+            series.append({"name": m, "type": "bar", "data": data})
+        if not series:
+            return
+        ui.echart({
+            "animation": False,
+            "title": {"text": "Median test RRMSE (lower is better)", "left": "center",
+                      "textStyle": {"fontSize": 12, "fontWeight": "normal"}},
+            "tooltip": {"trigger": "item", ":formatter": "p => `${p.seriesName} on ${p.name}: ${p.value?.toPrecision(4)}`"
+                        " + (p.data && p.data.iqr != null ? ` (IQR ${p.data.iqr.toPrecision(3)})` : '')"},
+            "legend": {"bottom": 0, "type": "scroll"},
+            "grid": {"left": 60, "right": 20, "top": 40, "bottom": 60},
+            "xAxis": {"type": "category", "data": datasets},
+            "yAxis": {"type": "log", "name": "RRMSE", "nameLocation": "middle", "nameGap": 44},
+            "series": series,
+        }).classes("w-full").style(f"height: {300 + 12 * max(0, len(models) - 6)}px")
 
     def open_table_designer(self) -> None:
         from . import tabledesign as TD
