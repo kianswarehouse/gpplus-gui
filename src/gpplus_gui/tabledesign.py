@@ -47,12 +47,17 @@ class TableDesign:
     colsep_pt: float = 6.0
     booktabs: bool = True
     placement: str = "t"
+    pivot: str = ""  # a column key: datasets as rows, models as columns, this value in the cells (study rows)
 
-    def clean(self) -> "TableDesign":
-        self.columns = [k for k in dict.fromkeys(self.columns) if k in M.BY_KEY]
-        self.decimals = {k: int(v) for k, v in self.decimals.items() if k in M.BY_KEY and v is not None
+    def clean(self, registry: Optional[dict] = None) -> "TableDesign":
+        reg = registry or M.BY_KEY
+        self.columns = [k for k in dict.fromkeys(self.columns) if k in reg]
+        self.decimals = {k: int(v) for k, v in self.decimals.items() if k in reg and v is not None
                          and 0 <= int(v) <= 12}
-        self.aggs = M.clean_aggs(self.aggs)
+        self.aggs = M.clean_aggs(self.aggs) if reg is M.BY_KEY else {
+            k: v for k, v in (self.aggs or {}).items() if k in reg and isinstance(v, dict) and any(v.values())}
+        if self.pivot and self.pivot not in reg:
+            self.pivot = ""
         if self.size not in SIZES:
             self.size = "small"
         return self
@@ -115,6 +120,38 @@ def experiment_rows(paths) -> list[tuple[str, object, Optional[int]]]:
     return out
 
 
+# ---------------------------------------------------------------------------- study rows (plain dicts)
+@dataclass(frozen=True)
+class Col:
+    """A column of plain-dict rows (same fields the table needs from a metric)."""
+    key: str
+    label: str
+    fmt: str = ".4g"
+    better: Optional[str] = None
+    group: str = "Results"
+    help: str = ""
+
+
+STUDY_COLUMNS = {c.key: c for c in (
+    Col("fits", "Fits", "text"),
+    Col("RRMSE_median", "RRMSE (median)", ".4f", "lower"),
+    Col("RRMSE_iqr", "RRMSE IQR", ".4f"),
+    Col("NIS_median", "NIS (median)", ".4f", "lower"),
+    Col("NIS_iqr", "NIS IQR", ".4f"),
+    Col("coverage_mean", "95% coverage", "pct"),
+    Col("time_mean_s", "Train time (mean)", "secs", "lower"),
+    Col("time_per_restart_s", "Time per restart", "secs", "lower"),
+    Col("log_mean_s", "Logging time (mean)", "secs", "lower", "Cost"),
+    Col("gprun_kb_mean", "Run file (KB, mean)", ".0f", "lower", "Cost"),
+)}
+STUDY_DEFAULT = ["RRMSE_median", "NIS_median", "coverage_mean", "time_mean_s"]
+
+
+def study_rows(summary: list[dict]) -> list[dict]:
+    """``study.summary`` rows with a row label ("dataset · model") for the table."""
+    return [{**r, "row": f"{r.get('dataset')} · {r.get('model')}"} for r in summary]
+
+
 # ---------------------------------------------------------------------------- formatting
 def _num(v) -> Optional[float]:
     try:
@@ -124,17 +161,17 @@ def _num(v) -> Optional[float]:
     return f if math.isfinite(f) else None
 
 
-def cell(value, key: str, design: TableDesign) -> str:
-    m = M.BY_KEY[key]
+def cell(value, key: str, design: TableDesign, registry: Optional[dict] = None) -> str:
+    m = (registry or M.BY_KEY)[key]
     if key in design.decimals and m.fmt not in ("text", "secs") and _num(value) is not None:
         v = float(value)
         return f"{v * 100:.{design.decimals[key]}f}%" if m.fmt == "pct" else f"{v:.{design.decimals[key]}f}"
     return M.fmt(value, m.fmt)
 
 
-def best_rows(values: list[dict], key: str) -> set[int]:
+def best_rows(values: list[dict], key: str, registry: Optional[dict] = None) -> set[int]:
     """Indices of the best value(s) of a column (none when the metric has no better direction)."""
-    better = M.BY_KEY[key].better
+    better = (registry or M.BY_KEY)[key].better
     nums = [(_num(r.get(key)), i) for i, r in enumerate(values)]
     nums = [(v, i) for v, i in nums if v is not None]
     if not better or len(nums) < 2:
@@ -143,17 +180,39 @@ def best_rows(values: list[dict], key: str) -> set[int]:
     return {i for v, i in nums if v == target}
 
 
-def table(rows, design: TableDesign) -> tuple[list[str], list[list[str]], list[list[bool]], int]:
+def _pivot(vals: list[dict], design: TableDesign, reg: dict):
+    """Datasets as rows, models as columns, one value per cell; the best of each dataset (row) marked."""
+    key = design.pivot
+    datasets = list(dict.fromkeys(v.get("dataset") for v in vals))
+    models = list(dict.fromkeys(v.get("model") for v in vals))
+    at = {(v.get("dataset"), v.get("model")): v.get(key) for v in vals}
+    head = [design.row_title or "Dataset"] + [str(m) for m in models]
+    body, marks = [], []
+    for ds in datasets:
+        rowvals = [{"x": at.get((ds, m))} for m in models]
+        best = best_rows(rowvals, "x", {"x": reg[key]}) if design.bold_best else set()
+        body.append([str(ds)] + [cell(at.get((ds, m)), key, design, reg) for m in models])
+        marks.append([False] + [j in best for j in range(len(models))])
+    return head, body, marks, len(body)
+
+
+def table(rows, design: TableDesign, registry: Optional[dict] = None
+          ) -> tuple[list[str], list[list[str]], list[list[bool]], int]:
     """Header, body cells (text), which cells are best and how many body rows are data (the rest are mean /
-    median rows), for the given ``(label, run, fold)`` rows."""
-    design.clean()
+    median rows). ``rows``: ``(label, run, fold)`` tuples (metric columns of ``metrics.METRICS``), or plain dicts
+    with a ``"row"`` label and the column keys of ``registry`` (e.g. :data:`STUDY_COLUMNS`)."""
+    reg = registry or M.BY_KEY
+    design.clean(reg)
     cols = design.columns
-    vals = M.values(rows, cols)
-    best = {k: best_rows(vals, k) for k in cols} if design.bold_best else {k: set() for k in cols}
-    head = [design.row_title] + [M.BY_KEY[k].label for k in cols]
-    body = [[str(v["row"])] + [cell(v.get(k), k, design) for k in cols] for v in vals]
+    plain = bool(rows) and isinstance(rows[0], dict)
+    vals = [dict(r) for r in rows] if plain else M.values(rows, cols)
+    if design.pivot and plain:
+        return _pivot(vals, design, reg)
+    best = {k: best_rows(vals, k, reg) for k in cols} if design.bold_best else {k: set() for k in cols}
+    head = [design.row_title] + [reg[k].label for k in cols]
+    body = [[str(v["row"])] + [cell(v.get(k), k, design, reg) for k in cols] for v in vals]
     marks = [[False] + [i in best[k] for k in cols] for i in range(len(vals))]
-    for agg in M.aggregate_rows(vals, cols, design.aggs):
+    for agg in (M.aggregate_rows(vals, cols, design.aggs) if reg is M.BY_KEY else []):
         body.append([str(agg["row"])] + [str(agg.get(k, "")) for k in cols])
         marks.append([False] * (len(cols) + 1))
     if design.transpose:
@@ -173,8 +232,8 @@ def _tex(s: str) -> str:
         .replace("σ", r"$\sigma$")
 
 
-def render(rows, design: TableDesign, kind: str) -> str:
-    head, body, marks, n_data = table(rows, design)
+def render(rows, design: TableDesign, kind: str, registry: Optional[dict] = None) -> str:
+    head, body, marks, n_data = table(rows, design, registry)
     if kind == "csv":
         buf = io.StringIO()
         w = csv.writer(buf, lineterminator="\n")

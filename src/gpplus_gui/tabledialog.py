@@ -18,9 +18,12 @@ AGG_LABELS = {"mean": "Mean", "mean_std": "Mean ± std", "median": "Median", "me
 
 
 def open_designer(sources: dict[str, Callable[[], list]], out_dir: Path, base_name: str,
-                  log: Callable[[str], None] = print, initial: T.TableDesign | None = None) -> None:
-    """``sources``: label -> function returning ``(label, GPRun, fold)`` rows. ``out_dir``: where Save writes."""
-    design = (initial or T.TableDesign()).clean()
+                  log: Callable[[str], None] = print, initial: T.TableDesign | None = None,
+                  registry: dict | None = None) -> None:
+    """``sources``: label -> function returning ``(label, GPRun, fold)`` rows (metric columns), or plain-dict rows
+    when ``registry`` (column key -> Col) is given, e.g. a study's summary. ``out_dir``: where Save writes."""
+    reg = registry or M.BY_KEY
+    design = (initial or T.TableDesign()).clean(reg)
     state = {"source": next(iter(sources)), "kind": "tex", "rows": None}
 
     def rows():
@@ -55,13 +58,13 @@ def open_designer(sources: dict[str, Callable[[], list]], out_dir: Path, base_na
             code = ui.code("", language="latex").classes("w-full text-xs").style("max-height: 40vh; overflow: auto")
 
         def text() -> str:
-            return T.render(rows(), design, state["kind"])
+            return T.render(rows(), design, state["kind"], reg)
 
         def update_preview():
             r = rows()
             info.text = f"{len(r)} rows from: {state['source']}" if r else \
                 f"No rows from: {state['source']} (nothing trained there yet?)"
-            head, body, marks, n = T.table(r, design) if r else ([], [], [], 0)
+            head, body, marks, n = T.table(r, design, reg) if r else ([], [], [], 0)
             cells = "".join(f"<th style='padding:2px 8px;text-align:{'left' if j == 0 else 'right'}'>{h}</th>"
                             for j, h in enumerate(head))
             trs = []
@@ -123,10 +126,17 @@ def open_designer(sources: dict[str, Callable[[], list]], out_dir: Path, base_na
 
             ui.label("Columns: tick to show; the arrows set the order; digits after the point (blank: automatic)") \
                 .classes("text-xs font-medium text-grey-8 mt-1")
+            if reg is not M.BY_KEY:
+                ui.select({"": "Off: one row per dataset and model", **{k: f"Datasets × models: {c.label}"
+                                                                        for k, c in reg.items() if c.fmt != "text"}},
+                          value=design.pivot, label="Layout",
+                          on_change=lambda e: (setattr(design, "pivot", e.value or ""), update_preview())) \
+                    .props("dense").classes("w-full").tooltip("Datasets × models: one table per value, datasets as "
+                                                            "rows and models as columns (the usual paper table)")
             chosen = list(design.columns)
-            others = [m.key for m in M.METRICS if m.key not in chosen]
+            others = [k for k in reg if k not in chosen]
             for idx, key in enumerate(chosen + others):
-                m = M.BY_KEY[key]
+                m = reg[key]
                 on = key in chosen
                 with ui.row().classes("w-full items-center no-wrap gap-1"):
                     ui.checkbox(m.label, value=on, on_change=lambda e, k=key: toggle(k, e.value)) \
@@ -141,12 +151,14 @@ def open_designer(sources: dict[str, Callable[[], list]], out_dir: Path, base_na
                                       on_change=lambda e, k=key: set_dec(k, e.value)) \
                                 .props("dense borderless hide-bottom-space").classes("w-12 text-xs") \
                                 .tooltip("Digits after the point")
-            ui.label("Rows under the table (for every shown column)").classes("text-xs font-medium text-grey-8 mt-2")
-            with ui.row().classes("gap-2"):
-                for how, lab in AGG_LABELS.items():
-                    ui.checkbox(lab, value=any(a.get(how) for a in design.aggs.values()),
-                                on_change=lambda e, h=how: set_agg(h, e.value)).props("dense size=xs") \
-                        .classes("text-xs")
+            if reg is M.BY_KEY:
+                ui.label("Rows under the table (for every shown column)") \
+                    .classes("text-xs font-medium text-grey-8 mt-2")
+                with ui.row().classes("gap-2"):
+                    for how, lab in AGG_LABELS.items():
+                        ui.checkbox(lab, value=any(a.get(how) for a in design.aggs.values()),
+                                    on_change=lambda e, h=how: set_agg(h, e.value)).props("dense size=xs") \
+                            .classes("text-xs")
             with ui.row().classes("gap-3 mt-1"):
                 ui.checkbox("Bold the best value", value=design.bold_best,
                             on_change=lambda e: (setattr(design, "bold_best", e.value), update_preview())) \
@@ -182,7 +194,7 @@ def open_designer(sources: dict[str, Callable[[], list]], out_dir: Path, base_na
         def load(d: T.TableDesign):
             for k, v in d.to_dict().items():
                 setattr(design, k, v)
-            design.clean()
+            design.clean(reg)
             controls.refresh()
             update_preview()
 
@@ -213,7 +225,7 @@ def open_designer(sources: dict[str, Callable[[], list]], out_dir: Path, base_na
                 a = dict(design.aggs.get(k, {}))
                 a[how] = bool(on)
                 design.aggs[k] = a
-            design.clean()
+            design.clean(reg)
             update_preview()
 
         with left:

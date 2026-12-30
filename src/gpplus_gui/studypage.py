@@ -496,7 +496,25 @@ class StudyPage:
         t.add_slot("body-cell-rrmse", r'''
             <q-td :props="props" :class="props.row.best ? 'text-weight-bold text-positive' : ''">{{ props.value }}</q-td>''')
         folder = Path(self.study.output_dir) / S._safe(self.study.name)
-        ui.label(f"Saved as {folder / 'summary.csv'} and results.csv (one row per fit).").classes("text-xs text-grey-6")
+        with ui.row().classes("items-center gap-2"):
+            ui.label(f"Saved as {folder / 'summary.csv'} and results.csv (one row per fit).") \
+                .classes("text-xs text-grey-6")
+            ui.button("Table designer", icon="table_chart", on_click=self.open_table_designer) \
+                .props("flat dense no-caps size=sm") \
+                .tooltip("Pick the columns and their order, or a datasets × models table of one score; export CSV, "
+                         "Markdown or LaTeX")
+
+    def open_table_designer(self) -> None:
+        from . import tabledesign as TD
+        from . import tabledialog
+
+        folder = Path(self.study.output_dir) / S._safe(self.study.name)
+        tabledialog.open_designer({f"Study {self.study.name} (one row per dataset and model)":
+                                   lambda: TD.study_rows(S.summary(self.jobs))},
+                                  folder, S._safe(self.study.name),
+                                  initial=TD.TableDesign(columns=list(TD.STUDY_DEFAULT), row_title="Dataset · model",
+                                                         pivot="RRMSE_median"),
+                                  registry=TD.STUDY_COLUMNS)
 
     @ui.refreshable
     def fits_panel(self) -> None:

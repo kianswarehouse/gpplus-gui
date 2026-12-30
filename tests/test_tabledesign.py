@@ -43,3 +43,20 @@ def test_designs_are_saved_by_name(tmp_path):
     assert list(got) == ["paper"] and got["paper"].columns == ["nis", "rrmse"]
     T.delete_design("paper", store)
     assert T.load_designs(store) == {}
+
+
+def test_study_rows_and_pivot():
+    summary = [{"dataset": "wing", "model": "rbf", "RRMSE_median": 0.02, "NIS_median": 0.3, "fits": 5},
+               {"dataset": "wing", "model": "tabpfn", "RRMSE_median": 0.05, "NIS_median": 0.2, "fits": 5},
+               {"dataset": "borehole", "model": "rbf", "RRMSE_median": 0.01, "NIS_median": 0.1, "fits": 5}]
+    rows = T.study_rows(summary)
+    d = T.TableDesign(columns=["NIS_median", "RRMSE_median"], row_title="Dataset · model")
+    head, body, marks, n = T.table(rows, d, T.STUDY_COLUMNS)
+    assert head == ["Dataset · model", "NIS (median)", "RRMSE (median)"] and body[0][0] == "wing · rbf" and n == 3
+    assert marks[2][1] and marks[2][2]  # borehole · rbf is best in both
+    p = T.TableDesign(pivot="RRMSE_median", row_title="Dataset", decimals={"RRMSE_median": 3})
+    head, body, marks, _ = T.table(rows, p, T.STUDY_COLUMNS)
+    assert head == ["Dataset", "rbf", "tabpfn"]
+    assert body == [["wing", "0.020", "0.050"], ["borehole", "0.010", "-"]]
+    assert marks[0] == [False, True, False]  # best model per dataset
+    assert r"\begin{tabular}{lrr}" in T.render(rows, p, "tex", T.STUDY_COLUMNS)
