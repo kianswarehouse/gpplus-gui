@@ -186,7 +186,7 @@ class ToolsMixin:
                 ui.button(icon="close", on_click=dialog.close).props("flat dense round")
             need = self.s.spec.continuous + self.s.spec.categorical + self.s.spec.sources
             ui.label(f"The file needs the input columns {', '.join(need)} (any order; other columns are ignored). If "
-                     f"it also has {self.s.spec.output!r}, the test scores are shown too. The same preprocessing as "
+                     f"it also has {', '.join(map(repr, self.s.spec.outputs))}, the test scores are shown too. The same preprocessing as "
                      "for training is applied; predictions are in original units.").classes("text-xs text-grey-7")
             with ui.row().classes("w-full items-center no-wrap gap-2"):
                 path = ui.input("New data file (CSV / Excel)").props("dense").classes("grow")
@@ -212,7 +212,11 @@ class ToolsMixin:
                 msg.text = (f"{len(pred.table)} predictions" + (f" ({pred.n_dropped} rows with missing inputs left "
                                                                 f"out)" if pred.n_dropped else "")
                             + (f". With the file's {self.s.spec.output}: RRMSE {sc['rrmse']:.4g}, 95% coverage "
-                               f"{sc['coverage95']:.0%}" if sc.get("rrmse") is not None else ""))
+                               f"{sc['coverage95']:.0%}" if sc.get("rrmse") is not None
+                               and not self.s.spec.is_multi_output else "")
+                            + ("".join(f". {n}: RRMSE {sc[f'rrmse[{n}]']:.4g}, 95% coverage {sc[f'coverage95[{n}]']:.0%}"
+                                       for n in self.s.spec.outputs if sc.get(f"rrmse[{n}]") is not None)
+                               if self.s.spec.is_multi_output else ""))
                 msg.classes(replace="text-sm text-positive")
                 box.clear()
                 with box:

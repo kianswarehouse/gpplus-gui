@@ -375,7 +375,8 @@ class MainPage(ShellMixin, ToolsMixin, UpdatesMixin, BuilderMixin, HyperStepMixi
                 last = recs[0]
                 prev = recs[1] if len(recs) > 1 else None
                 if last.get("rrmse") is not None:
-                    text = f"Last run: RRMSE {last['rrmse']:.4g}"
+                    mean = " (output mean)" if self.s.spec.is_multi_output else ""
+                    text = f"Last run: RRMSE {last['rrmse']:.4g}{mean}"
                     if prev is not None:
                         delta = summary.change_text(last["rrmse"], prev.get("rrmse"))
                         text += f" ({delta} vs previous)" if delta else ""

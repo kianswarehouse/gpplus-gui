@@ -69,7 +69,12 @@ def rebuild(run, spec, design, prepared):
 
     from . import adapter
 
-    X_train, y_train = prepared.X_train, prepared.y_train
+    run = getattr(run, "_parent", run)  # one output of a multi-output run: rebuild the whole model
+    multi = getattr(run, "is_multi_output", False)
+    if multi and not spec.is_multi_output:
+        raise ValueError("This is a multi-output run: turn on Several outputs with the same output columns first "
+                         "(or open the run's project or experiment).")
+    X_train, y_train = prepared.X_train, (prepared.Y_train if multi else prepared.y_train)
     if "X_train" in run:
         saved = np.asarray(run["X_train"], dtype=float)
         if saved.shape != X_train.shape or not np.allclose(saved, X_train, rtol=1e-6, atol=1e-9):
@@ -78,7 +83,8 @@ def rebuild(run, spec, design, prepared):
         X_train = saved
         if "y_train" in run:
             y_train = np.asarray(run["y_train"], dtype=float)
-    model = adapter.build_model(spec, design, X_train, y_train)
+    model = (adapter.build_multitask_model(spec, design, X_train, y_train) if multi
+             else adapter.build_model(spec, design, X_train, y_train))
     state = {k: torch.as_tensor(np.asarray(v)) for k, v in run.state_dict().items()}
     if not state:
         raise ValueError("This run file has no trained parameters (state_dict).")
@@ -95,6 +101,8 @@ def predict_file(new: pd.DataFrame, run, spec, design, prepared) -> Prediction:
 
     X, kept, dropped = encode(new, spec, design, prepared)
     model = rebuild(run, spec, design, prepared)
+    if getattr(getattr(run, "_parent", run), "is_multi_output", False):
+        return _predict_multi(model, X, kept, dropped, spec, prepared)
     mean_s, std_s = adapter.predict(model, X)
     inv = prepared.scaler.inverse_y
     mean = inv(mean_s)
@@ -115,4 +123,43 @@ def predict_file(new: pd.DataFrame, run, spec, design, prepared) -> Prediction:
             scores = {"rmse": float(np.sqrt(np.mean(err ** 2))),
                       "rrmse": float(np.sqrt(np.mean(err ** 2)) / sd) if sd > 0 else None,
                       "coverage95": float(np.mean((y[ok] >= lo[ok]) & (y[ok] <= hi[ok]))), "n": int(ok.sum())}
+    return Prediction(out.reset_index(drop=True), dropped, scores)
+
+
+def _predict_multi(model, X, kept, dropped, spec, prepared) -> Prediction:
+    """Every output of a multi-output model: <name>_pred_mean / _std / _lower95 / _upper95 columns, and the scores
+    of each output the file also has (keyed "<score>[<name>]"; the plain keys are the outputs' means)."""
+    import torch
+
+    from . import adapter
+    from .preprocess import inverse_output
+
+    model.eval()
+    with torch.no_grad():
+        post = model.likelihood(model(torch.as_tensor(X, dtype=adapter.DTYPE)))
+        mean_s = post.mean.cpu().numpy().reshape(len(X), -1)
+        std_s = post.variance.clamp_min(0).sqrt().cpu().numpy().reshape(len(X), -1)
+    out = kept[spec.continuous].copy()
+    scores: dict = {}
+    for j, name in enumerate(spec.outputs):
+        mean = inverse_output(prepared, j, mean_s[:, j])
+        lo, hi = inverse_output(prepared, j, mean_s[:, j] - 1.96 * std_s[:, j]), \
+            inverse_output(prepared, j, mean_s[:, j] + 1.96 * std_s[:, j])
+        lo, hi = np.minimum(lo, hi), np.maximum(lo, hi)
+        out[f"{name}_pred_mean"], out[f"{name}_pred_std"] = mean, (hi - lo) / (2 * 1.96)
+        out[f"{name}_pred_lower95"], out[f"{name}_pred_upper95"] = lo, hi
+        if name in kept.columns:
+            y = pd.to_numeric(kept[name], errors="coerce").to_numpy(dtype=float)
+            ok = np.isfinite(y)
+            if ok.sum() >= 2:
+                out[name] = y
+                err, sd = mean[ok] - y[ok], float(np.std(y[ok]))
+                scores[f"rmse[{name}]"] = float(np.sqrt(np.mean(err ** 2)))
+                scores[f"rrmse[{name}]"] = float(np.sqrt(np.mean(err ** 2)) / sd) if sd > 0 else None
+                scores[f"coverage95[{name}]"] = float(np.mean((y[ok] >= lo[ok]) & (y[ok] <= hi[ok])))
+                scores["n"] = int(ok.sum())
+    for key in ("rmse", "rrmse", "coverage95"):
+        vals = [v for k, v in scores.items() if k.startswith(key + "[") and v is not None]
+        if vals:
+            scores[key] = float(np.mean(vals))
     return Prediction(out.reset_index(drop=True), dropped, scores)

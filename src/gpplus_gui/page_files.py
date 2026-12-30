@@ -137,10 +137,14 @@ class FilesMixin:
                             else:
                                 ui.label(r.get("model", "")).classes("truncate").tooltip(r.get("trainer", ""))
                                 ui.label(r.get("data", ""))
-                                ui.label((metric_text(r.get("metrics") or {})
+                                score = ui.label((metric_text(r.get("metrics") or {})
+                                          + (" (output mean)" if r.get("per_output") else "")
                                           + (f" ({r['n_folds']} folds)" if r.get("n_folds") else ""))
                                          if r.get("trained") else "not trained") \
                                     .classes("" if r.get("trained") else "text-grey-6")
+                                if r.get("per_output"):
+                                    score.tooltip("\n".join(f"{n}: {metric_text(m)}" for n, m in
+                                                            r["per_output"].items()))
                                 ui.label(r["modified"])
                             p = r["path"]
                             with ui.row().classes("no-wrap gap-0 items-center"):

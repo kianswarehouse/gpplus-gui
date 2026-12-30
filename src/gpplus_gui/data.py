@@ -254,6 +254,8 @@ class Design:
     levels: dict[str, list[str]]  # categorical / source variable -> its levels, in one-hot order
     dropped_rows: int
     split_labels: Optional[np.ndarray] = None  # lower-case train/test labels, if there is a label column
+    Y: Optional[np.ndarray] = None  # (n, T) every output of a multi-output model (y is its first column)
+    outputs: Optional[list] = None  # their names
 
     @property
     def is_test(self) -> Optional[np.ndarray]:
@@ -273,16 +275,17 @@ def build_design(df: pd.DataFrame, spec: ModelSpec) -> Design:
     if spec.output is None:
         raise ValueError("Pick one column as the output (y).")
     split = [spec.split_column] if spec.split_column else []
-    used = spec.continuous + spec.categorical + spec.sources + [spec.output] + split
+    outs = spec.outputs if spec.is_multi_output else [spec.output]
+    used = spec.continuous + spec.categorical + spec.sources + outs + split
     sub = df[used].copy()
-    for c in spec.continuous + [spec.output]:
+    for c in spec.continuous + outs:
         before_nan = sub[c].isna()
         sub[c] = pd.to_numeric(sub[c], errors="coerce")
         if sub[c].isna().all() and not before_nan.all():
             example = df[c][~before_nan].iloc[0]
-            what = "output" if c == spec.output else "input"
+            what = "output" if c in outs else "input"
             raise ValueError(f"The {what} column {c!r} is not numeric (e.g. {example!r}). "
-                             + ("Pick a numeric column as the output." if c == spec.output else
+                             + ("Pick a numeric column as the output." if c in outs else
                                 "Make it categorical, or mark it Not used."))
     before = len(sub)
     sub = sub.dropna()
@@ -313,5 +316,7 @@ def build_design(df: pd.DataFrame, spec: ModelSpec) -> Design:
     X = np.hstack(blocks) if blocks else np.empty((len(sub), 0))
     y = sub[spec.output].to_numpy(dtype=float)
     labels = sub[spec.split_column].astype(str).str.strip().str.lower().to_numpy() if split else None
+    Y = sub[outs].to_numpy(dtype=float) if spec.is_multi_output else None
     return Design(X=X, y=y, cont_cols=cont_cols, cat_cols=cat_cols, source_cols=source_cols,
-                  feature_names=names, levels=levels, dropped_rows=dropped, split_labels=labels)
+                  feature_names=names, levels=levels, dropped_rows=dropped, split_labels=labels,
+                  Y=Y, outputs=outs if spec.is_multi_output else None)

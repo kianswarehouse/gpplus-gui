@@ -145,6 +145,10 @@ class KernelSpec:
     mean: str = "constant"
     likelihood: str = "log_gaussian"
     custom: bool = False  # use the kernel composer's expression instead of ``kind``
+    # Several outputs (multi-output / multitask GP, GP+'s MTGPR): K = B ⊗ Kx, with B = W Wᵀ + diag(v) between the
+    # outputs; ``task_rank`` is the number of columns of W (1: outputs share one latent function, higher: freer).
+    multitask: bool = False
+    task_rank: int = 1
     expr: list = field(default_factory=list)  # composer tokens, see kernel_expr.py
 
     def tokens(self) -> list[dict]:
@@ -259,6 +263,16 @@ class ModelSpec:
         return outs[0] if outs else None
 
     @property
+    def outputs(self) -> list[str]:
+        """Every output column (several only for a multi-output model; else at most one)."""
+        outs = self.names_with_role("output")
+        return outs if self.kernel.multitask else outs[:1]
+
+    @property
+    def is_multi_output(self) -> bool:
+        return self.kernel.multitask and len(self.names_with_role("output")) > 1
+
+    @property
     def split_column(self) -> Optional[str]:
         """A column whose values say which rows are test rows ("test") instead of a random split."""
         cols = self.names_with_role("split")
@@ -289,7 +303,7 @@ class ModelSpec:
     def set_role(self, name: str, role: str) -> None:
         if role not in ROLES:
             raise ValueError(f"Unknown role {role!r}")
-        if role in ("output", "split"):  # only one of each: the old one becomes unused
+        if role == "split" or (role == "output" and not self.kernel.multitask):  # one of each: the old one goes unused
             for v in self.variables:
                 if v.role == role and v.name != name:
                     v.role = "ignore"
@@ -312,6 +326,23 @@ class ModelSpec:
             out.append("Pick one column as the output (y).")
         if not (self.continuous or self.categorical or self.sources):
             out.append("Pick at least one input variable.")
+        if self.kernel.multitask:
+            if len(self.names_with_role("output")) < 2:
+                out.append("Multi-output needs at least two output columns (set their role to Output).")
+            if self.categorical or self.sources:
+                out.append("Multi-output models take continuous inputs only for now (set categorical / source "
+                           "columns to Not used).")
+            unsupported = [what for what, used in (
+                ("a mean other than constant", self.kernel.mean != "constant"),
+                ("starting values (Hyperparameters > Starting values)", bool(self.hyper.init)),
+                ("constraints", bool(self.hyper.constraints)),
+                ("priors / MAP", bool(self.active_priors) or self.train.objective != "mle"),
+                ("several training folds", bool(self.data.folds) or (self.preprocess.n_folds > 1 and self.preprocess.run_all_folds))) if used]
+            if unsupported:
+                out.append("The multi-output model does not use these settings yet: " + ", ".join(unsupported)
+                           + ". Reset them, or turn off Several outputs.")
+            if not 1 <= int(self.kernel.task_rank) <= max(1, len(self.names_with_role("output"))):
+                out.append("The output correlation rank must be between 1 and the number of outputs.")
         if self.sources and len(self.sources) > 1:
             out.append("Use at most one fidelity / source column.")
         for name, o in self.preprocess.overrides.items():

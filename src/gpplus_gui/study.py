@@ -483,6 +483,12 @@ def summary(jobs: list[StudyJob]) -> list[dict]:
                     "log_mean_s": _mean(col("log_s")), "save_mean_s": _mean(col("save_s")),
                     "n_logged_mean": _mean(col("n_logged")),
                     "gprun_kb_mean": _mean(col("gprun_bytes") / 1024)})
+        # multi-output models also report each output's scores ("RRMSE[lift]"): their medians / means too
+        for key in sorted({k for r in rows for k in r if isinstance(k, str) and "[" in k and k.endswith("]")}):
+            base, name = key.split("[", 1)
+            v = col(key)
+            stat = "mean" if base == "coverage" else "median"
+            out[-1][f"{base}_{stat}[{name}"] = (float(v.mean()) if stat == "mean" else _med(v)) if v.size else None
     best: dict[str, float] = {}
     for row in out:
         if row["RRMSE_median"] is not None:

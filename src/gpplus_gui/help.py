@@ -38,6 +38,14 @@ Settings. The **(?)** button opens this help and the form to report a bug or ask
    fidelity / source column.
 3. **Preprocessing**: scaling and transforms per column, and how the test set is chosen: a random fraction, or
    a column that labels train / test rows or folds (each fold is then trained and scored in turn).
+4. **Several outputs** (Variables, switch at the top): model two or more output columns together with GP+'s
+   multi-output GP (MTGPR). Every output shares the kernel on the inputs, Kx, and a learned T × T matrix
+   B = W Wᵀ + diag(v) says how the outputs are correlated, so the covariance of all training values is K = B ⊗ Kx
+   (2. GP setup > Covariance shows it). *Output correlation rank* is the number of columns of W: 1 ties the outputs
+   to one shared latent function, higher is freer. Each output gets its own transform and its own test scores;
+   the Training view has an *Output shown* menu, tables list one row per output, and summaries give the outputs'
+   mean. For now it takes continuous inputs only, a constant mean, GP+'s starting values and MLE (the app says
+   when a setting is not used).
 
 The right side shows the data: tables, histograms and scatter plots. **Open editor** shows this step's settings on
 the right instead of in the side column.
@@ -131,6 +139,8 @@ IN_PROGRESS = {
     "studies": "The Studies page is still being worked on: it works, but its layout and options may change.",
     "benchmarks": "The Benchmarks page is still being worked on: the job list, comparisons and output folders may change.",
     "data_priors": "Data-informed priors are not available yet.",
+    "multi_output": "Multi-output models are new: continuous inputs, a constant mean, GP+'s starting values and MLE "
+                    "only; no per-restart test curves yet.",
     "metric_rules": "Custom metric rules for the Results table are not available yet.",
     "average_view": "With restart averaging on, the Training view still shows the restarts and the selected one; the "
                     "averaged scores are in the console and the study results.",

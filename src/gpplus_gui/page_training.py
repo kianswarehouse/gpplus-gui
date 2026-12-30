@@ -130,12 +130,35 @@ class TrainingMixin:
 
     def show_run(self, path) -> None:
         self.run = GPRun(path)
+        if self.run.is_multi_output:  # several outputs: the view shows one at a time (the selector above the plots)
+            j = getattr(self, "output_choice", 0)
+            self.run = self.run.output_view(j if j < len(self.run.outputs) else 0)
         self.s.run_path = Path(path)
         self.fold_choice = multirun.shown_folds(self.fold_choice, self.fold_runs, path)  # ticks match the view
         self._show_current()
         self.log(f"Loaded {path.name}: {self.run!r}")
         self.training_view.refresh()
         self.show_view("train")
+
+    def show_output(self, j: int) -> None:
+        """Switch the Training view to output ``j`` of a multi-output run."""
+        self.output_choice = int(j)
+        self.run = self.run._parent.output_view(self.output_choice)
+        self._show_current()
+        self.training_view.refresh()
+
+    def _output_selector(self, run) -> None:
+        if not isinstance(run, OutputView):
+            return
+        per = run.manifest.get("test", {}).get("metrics_per_output") or []
+        opts = {}
+        for j, name in enumerate(run._parent.outputs):
+            m = per[j] if j < len(per) else {}
+            opts[j] = name + (f"  (RRMSE {m['rrmse']:.3g})" if isinstance(m.get("rrmse"), (int, float)) else "")
+        ui.select(opts, value=run.output_index, label="Output shown",
+                  on_change=lambda e: self.show_output(e.value)).props("dense options-dense").classes("w-56") \
+            .tooltip("A multi-output model: the plots and test scores below are for this output. The loss and the "
+                     "hyperparameters are shared by all outputs (one model).")
 
     def _show_current(self) -> None:
         self.charts = self._with_overlay(trainlayout.all_charts(self.run, deployment=self.layout.deployment_view,
@@ -630,6 +653,7 @@ class TrainingMixin:
             ui.label(f"{run.path.name}  ·  {run.manifest.get('created', '')}  ·  GPplus "
                      f"{run.manifest.get('gpplus_version', '?')}").classes("text-xs text-grey-7 min-w-0")
             ui.space()
+            self._output_selector(run)
             self._columns_picker()
             self._master_style_menu()
             ui.button("Predict", icon="online_prediction", on_click=self.predict_dialog) \
@@ -663,7 +687,12 @@ class TrainingMixin:
                 ui.button("Stop overlay", icon="close", on_click=lambda: self.set_overlay(None)) \
                     .props("flat dense no-caps size=sm")
         test = run.manifest.get("test", {})
-        if test.get("n") and not test.get("per_restart"):
+        if test.get("n") and isinstance(run, OutputView):
+            ui.label(f"Multi-output model ({len(run.outputs)} outputs): the test scores and plots are output "
+                     f"'{run.output_name}' of the selected restart (pick another above). Loss, hyperparameters "
+                     "and restarts are shared by all outputs; per-restart test charts are not made for "
+                     "multi-output runs yet.").classes("text-xs text-grey-7")
+        elif test.get("n") and not test.get("per_restart"):
             ui.label("Deployment mode: only the selected restart was scored on the test data, so the "
                      "per-restart test charts are hidden.").classes("text-xs text-grey-7")
         with ui.row().classes("w-full no-wrap items-start gap-3"):

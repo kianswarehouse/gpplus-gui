@@ -200,6 +200,17 @@ def register_user_metrics(text: str) -> list[str]:
 
 
 # ---------------------------------------------------------------------------- rows
+def per_output(rows) -> list[tuple[str, object, Optional[int]]]:
+    """A multi-output run becomes one row per output ("name · output"); every metric then works unchanged."""
+    out = []
+    for label, run, fold in rows:
+        if getattr(run, "is_multi_output", False) and not hasattr(run, "output_index"):
+            out += [(f"{label} · {name}", run.output_view(j), fold) for j, name in enumerate(run.outputs)]
+        else:
+            out.append((label, run, fold))
+    return out
+
+
 def fold_rows(paths) -> list[tuple[str, object, Optional[int]]]:
     """Rows for the folds of one run: (label, GPRun, fold number)."""
     from .runfile import GPRun, fold_of
@@ -210,14 +221,14 @@ def fold_rows(paths) -> list[tuple[str, object, Optional[int]]]:
             out.append((f"{fold_of(p)}", GPRun(p), fold_of(p)))
         except Exception:  # noqa: BLE001
             continue
-    return out
+    return per_output(out)
 
 
 def model_rows(paths, labels=None) -> list[tuple[str, object, Optional[int]]]:
     """Rows for different models on the same problem (GP model 1, GP model 2, ...): a future table mode."""
     from .runfile import GPRun
 
-    return [(labels[i] if labels else f"GP model {i + 1}", GPRun(p), None) for i, p in enumerate(paths)]
+    return per_output([(labels[i] if labels else f"GP model {i + 1}", GPRun(p), None) for i, p in enumerate(paths)])
 
 
 # ---------------------------------------------------------------------------- values and export

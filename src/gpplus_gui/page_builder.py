@@ -333,7 +333,29 @@ class BuilderMixin:
     def build_variables_step(self) -> None:
         ui.markdown("Set what each column is. You can also change it from the dropdown on each plot in the "
                     "**Data** view, or switch a variable off there with its faint **✕**.").classes("text-sm")
+        k = self.s.spec.kernel
+        with ui.row().classes("items-center gap-3"):
+            ui.switch("Several outputs (multi-output GP)", value=k.multitask,
+                      on_change=lambda e: self.set_multitask(bool(e.value))).props("dense") \
+                .tooltip("Model several output columns together (GP+'s MTGPR): the outputs share the kernel on the "
+                         "inputs, and a learned matrix B says how they are correlated (K = B ⊗ Kx). Set each output "
+                         "column's role to Output.")
+            number_field("Output correlation rank", bind=(k, "task_rank"), min=1, max=20, step=1, format="%d",
+                         integer=True, on_commit=lambda _: self.touch()).props("dense").classes("w-44") \
+                .bind_visibility_from(k, "multitask") \
+                .tooltip("Columns of W in B = W Wᵀ + diag(v): 1 = the outputs follow one shared latent function "
+                         "(strongly tied); higher = freer, more parameters.")
+        if k.multitask:
+            H.in_progress("multi_output", dense=True)
         self.variables_list()
+
+    def set_multitask(self, on: bool) -> None:
+        self.s.spec.kernel.multitask = on
+        if not on:  # back to one output: keep the first, the others become unused
+            for name in self.s.spec.names_with_role("output")[1:]:
+                self.s.spec.set_role(name, "ignore")
+        self.log("Multi-output " + ("on: set the role of each output column to Output" if on else "off"))
+        self.touch()
 
     @ui.refreshable
     def variables_list(self) -> None:

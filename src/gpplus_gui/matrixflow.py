@@ -224,3 +224,26 @@ def predict_svg(X: np.ndarray, y_train: np.ndarray, x_star: np.ndarray, kernel_f
              "→", [Block("ŷ", 1, 1, np.array([[y_hat]]), f"{y_hat:.3g} (scaled y)"),
                    Block("σ*²", 1, 1, np.array([[var]]), f"{var:.3g} (f; a new y adds σ²ₙ)")]]
     return row_svg(items), y_hat, var
+
+
+def task_covariance(state: dict) -> "np.ndarray | None":
+    """B = W Wᵀ + diag(v) from a trained multi-output model's state_dict (gpytorch IndexKernel; v = softplus(raw_var))."""
+    W = state.get("covar_module.task_covar_module.covar_factor")
+    raw = state.get("covar_module.task_covar_module.raw_var")
+    if W is None or raw is None:
+        return None
+    W, raw = np.asarray(W, dtype=float), np.asarray(raw, dtype=float).reshape(-1)
+    return W @ W.T + np.diag(np.logaddexp(0.0, raw))
+
+
+def multitask_svg(Kx: np.ndarray, B: np.ndarray, outputs: list, rank: int, learned: bool, n_total=None) -> str:
+    """The multi-output covariance: B (between outputs, T × T) ⊗ Kx (between rows, n × n) = K (nT × nT)."""
+    n, T = len(Kx), len(B)
+    note = _rows_note(n, n_total)
+    b_cap = (f"learned: W Wᵀ + diag(v), rank {rank}" if learned else
+             "before training: output correlation of the data (training learns B)")
+    K = np.kron(B, _shrink(Kx, max(4, MAX_CELLS // T)))  # drawn from the shrunk Kx: never builds the nT × nT matrix
+    items = [Block("B (outputs)", T, T, _shrink(B), b_cap), "⊗",
+             Block("Kx = k(X, X)", n, n, _shrink(Kx), "shared by every output, hyperparameters above" + note), "=",
+             Block("K = B ⊗ Kx", n * T, n * T, _shrink(K), f"{T} × {T} blocks, one per pair of outputs")]
+    return row_svg(items)

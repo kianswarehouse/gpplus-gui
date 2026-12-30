@@ -119,7 +119,9 @@ def experiment_rows(paths) -> list[tuple[str, object, Optional[int]]]:
             out.append((p.name[: -len(SUFFIX)], GPRun(unpack(p) / shown), None))
         except Exception:  # noqa: BLE001
             continue
-    return out
+    from .metrics import per_output
+
+    return per_output(out)
 
 
 # ---------------------------------------------------------------------------- study rows (plain dicts)
@@ -147,6 +149,17 @@ STUDY_COLUMNS = {c.key: c for c in (
     Col("gprun_kb_mean", "Run file (KB, mean)", ".0f", "lower", "Cost"),
 )}
 STUDY_DEFAULT = ["RRMSE_median", "NIS_median", "coverage_mean", "time_mean_s"]
+
+
+def study_columns(summary: list[dict]) -> dict:
+    """STUDY_COLUMNS plus a column per output score of multi-output models ("RRMSE_median[lift]")."""
+    reg = dict(STUDY_COLUMNS)
+    for key in sorted({k for r in summary for k in r if "[" in k and k.endswith("]")}):
+        base, name = key[:-1].split("[", 1)
+        like = reg.get(base)
+        if like is not None:
+            reg[key] = Col(key, f"{like.label} · {name}", like.fmt, like.better, "Per output")
+    return reg
 
 
 def study_rows(summary: list[dict]) -> list[dict]:

@@ -207,6 +207,20 @@ def build_model(spec: ModelSpec, design: Design, X_train: np.ndarray, y_train: n
     return model
 
 
+def build_multitask_model(spec: ModelSpec, design: Design, X_train: np.ndarray, Y_train: np.ndarray):
+    """GP+'s MTGPR exactly as the multi-output script builds it (codegen_mo): the kernel on the inputs is shared,
+    B = W Wᵀ + diag(v) between the outputs."""
+    import gpytorch
+
+    gp = _gp()
+    T, rank = Y_train.shape[1], int(spec.kernel.task_rank)
+    return gp.models.MTGPR(
+        torch.as_tensor(X_train, dtype=DTYPE), torch.as_tensor(Y_train, dtype=DTYPE), num_tasks=T, rank_kernel=rank,
+        kernel_module=gpytorch.kernels.MultitaskKernel(build_kernel(spec, design), num_tasks=T, rank=rank),
+        mean_module=gpytorch.means.MultitaskMean(gpytorch.means.ConstantMean(), num_tasks=T),
+        likelihood=gpytorch.likelihoods.MultitaskGaussianLikelihood(num_tasks=T)).to(DTYPE)
+
+
 def build_trainer(spec: ModelSpec, model, callbacks: Optional[list] = None, n_jobs: Optional[int] = None):
     gp = _gp()
     t = spec.train

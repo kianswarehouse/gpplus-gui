@@ -46,7 +46,7 @@ def data_text(spec: ModelSpec, n_rows: Optional[int], source: str = "") -> str:
     if n_rows is None:
         return "No data yet"
     n_in = len(spec.continuous) + len(spec.categorical) + len(spec.sources)
-    parts = [f"{n_rows:,} rows", f"{n_in} input{'s' if n_in != 1 else ''} → {spec.output or '?'}"]
+    parts = [f"{n_rows:,} rows", f"{n_in} input{'s' if n_in != 1 else ''} → {', '.join(spec.outputs) or '?'}"]
     pp = spec.preprocess
     if pp.n_folds:
         parts.append(f"{pp.n_folds} folds" if pp.run_all_folds else f"fold {pp.train_fold} of {pp.n_folds}")
@@ -60,6 +60,8 @@ def data_text(spec: ModelSpec, n_rows: Optional[int], source: str = "") -> str:
 def model_text(spec: ModelSpec) -> str:
     """'σ² × RBF · constant mean' (kernel plus the mean when it is not GP+'s default)."""
     text = kernel_text(spec)
+    if spec.is_multi_output:
+        text = f"B ⊗ ({text}) · {len(spec.outputs)} outputs, rank {int(spec.kernel.task_rank)}"
     if spec.kernel.mean != "constant":
         text += f" · {MEANS.get(spec.kernel.mean, spec.kernel.mean).lower()} mean"
     return text

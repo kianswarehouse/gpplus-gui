@@ -120,6 +120,35 @@ def add_json(path: PathLike, member: str, data: dict) -> None:
     tmp.replace(path)
 
 
+def add_arrays(path: PathLike, arrays: dict[str, np.ndarray], manifest_update: Optional[dict] = None) -> None:
+    """Add (or replace) array members and merge ``manifest_update`` into the manifest (one rewrite of the zip)."""
+    path = Path(path)
+    with zipfile.ZipFile(path) as z:
+        names = {f"{k}.npy" for k in arrays}
+        items = {n: z.read(n) for n in z.namelist() if n not in names}
+    man = json.loads(items["manifest.json"])
+    for k, v in (manifest_update or {}).items():
+        if isinstance(v, dict) and isinstance(man.get(k), dict):
+            man[k] = {**man[k], **v}
+        else:
+            man[k] = v
+    for k, a in arrays.items():
+        buf = io.BytesIO()
+        np.save(buf, np.asarray(a), allow_pickle=False)
+        items[f"{k}.npy"] = buf.getvalue()
+    man["arrays"] = sorted({*man.get("arrays", []), *arrays})
+    items["manifest.json"] = json.dumps(_clean(man), separators=(",", ":")).encode()
+    tmp = path.with_name(path.name + ".tmp")
+    with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for n, b in items.items():
+            z.writestr(n, b)
+    tmp.replace(path)
+
+
+# Arrays a multi-output run keeps with one column per output (last axis); OutputView slices them.
+MO_ARRAYS = ("y_test", "y_test_scaled", "test_mean", "test_std", "test_mean_original", "y_train", "y_train_original")
+
+
 class GPRun:
     """A loaded ``.gprun`` file. Arrays are read from the zip the first time you ask for them."""
 
@@ -242,6 +271,18 @@ class GPRun:
         return self.manifest.get("selected")
 
     @property
+    def outputs(self) -> list[str]:
+        """The output names of a multi-output run ([] for an ordinary one)."""
+        return list(self.manifest.get("outputs") or [])
+
+    @property
+    def is_multi_output(self) -> bool:
+        return len(self.outputs) > 1
+
+    def output_view(self, j: int) -> "OutputView":
+        return OutputView(self, j)
+
+    @property
     def test_metrics(self) -> dict:
         """Test metrics of the selected model."""
         return self.manifest.get("test", {}).get("metrics", {})
@@ -327,6 +368,34 @@ class GPRun:
         extra += f", NIS {m['nis']:.4g}" if m.get("nis") is not None else ""
         return (f"GPRun({self.path.name!r}: {self.n_restarts} restarts, {len(self.hypers)} hyperparameters, "
                 f"selected #{self.selected}{extra})")
+
+
+class OutputView(GPRun):
+    """One output of a multi-output run, seen as an ordinary run: every chart, summary box, metric and table of
+    the Training view works on it unchanged. It shares the run's loaded arrays (no second read of the file)."""
+
+    def __init__(self, run: GPRun, j: int):  # noqa: super().__init__ would read the file again
+        self.__dict__.update(run.__dict__)
+        self._parent, self.output_index = run, int(j)
+        self.output_name = run.outputs[self.output_index]
+
+    def __getitem__(self, name):
+        a = self._parent[name]
+        if name in MO_ARRAYS and getattr(a, "ndim", 0) >= 2 and a.shape[-1] == len(self._parent.outputs):
+            return a[..., self.output_index]
+        return a
+
+    def prediction(self, name: str = "test_mean") -> np.ndarray:
+        arr = self[name]
+        return arr[0] if arr.ndim > 1 else arr
+
+    @property
+    def test_metrics(self) -> dict:
+        per = self.manifest.get("test", {}).get("metrics_per_output") or []
+        return per[self.output_index] if self.output_index < len(per) else {}
+
+    def __repr__(self) -> str:
+        return f"{super().__repr__()[:-1]}, output {self.output_name!r})"
 
 
 def load_run(path: PathLike) -> GPRun:

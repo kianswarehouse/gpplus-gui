@@ -69,8 +69,13 @@ def _run_summary(run_path: Path) -> dict:
         if not metrics and run.restarts:
             sel = run.restarts[run.selected] if run.selected is not None else {}
             metrics = {k[5:]: v for k, v in sel.items() if isinstance(k, str) and k.startswith("test_")}
-        return {"restarts": len(run.restarts), "metrics": {k: v for k, v in metrics.items()
-                                                            if isinstance(v, (int, float)) or v is None}}
+        out = {"restarts": len(run.restarts), "metrics": {k: v for k, v in metrics.items()
+                                                           if isinstance(v, (int, float)) or v is None}}
+        if run.is_multi_output:  # the metrics above are the outputs' means; each output's own are kept too
+            out["outputs"] = run.outputs
+            out["metrics_per_output"] = {n: {k: v for k, v in m.items() if isinstance(v, (int, float)) or v is None}
+                                         for n, m in zip(run.outputs, test.get("metrics_per_output") or [])}
+        return out
     except Exception:  # noqa: BLE001
         return {}
 
@@ -245,7 +250,7 @@ def summary_row(path: PathLike) -> dict:
 
     try:
         spec = ModelSpec.from_dict(dict(info["spec"]))
-        row["model"] = kernel_text(spec)
+        row["model"] = kernel_text(spec) + (f" · {len(spec.outputs)} outputs" if spec.is_multi_output else "")
         row["trainer"] = f"{spec.train.optimizer} · {spec.train.objective} · {spec.train.num_inits} restarts"
     except Exception:  # noqa: BLE001
         row["model"] = "?"
@@ -255,6 +260,7 @@ def summary_row(path: PathLike) -> dict:
     row["n_folds"] = len((info.get("runs") or {}).get("folds") or [])
     metrics = ((info.get("runs") or {}).get("summary") or {}).get("metrics") or {}
     row["metrics"] = metrics
+    row["per_output"] = ((info.get("runs") or {}).get("summary") or {}).get("metrics_per_output") or {}
     row["notes"] = info.get("notes", "")
     row["saved_at"] = info.get("saved_at", "")
     return row

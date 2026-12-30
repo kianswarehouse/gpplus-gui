@@ -47,7 +47,7 @@ from .session import Session
 from .benchpage import BenchmarkPage
 from .studypage import StudyPage
 from .settings import SETTINGS, VERBOSITY, find_bench_repo, is_bench_repo
-from .runfile import SUFFIX as RUN_SUFFIX, GPRun, add_json, fold_of, script_runs
+from .runfile import SUFFIX as RUN_SUFFIX, GPRun, OutputView, add_json, fold_of, script_runs
 from .data import categorical_warnings, column_summary, excel_sheets, histogram
 from .preprocess import advice, transform_column
 from .transforms import PARAM_HELP, TRANSFORMS, default_params, param_range

@@ -742,7 +742,7 @@ class StudyPage:
                                   folder, S._safe(self.study.name),
                                   initial=TD.TableDesign(columns=list(TD.STUDY_DEFAULT), row_title="Dataset",
                                                          pivot="RRMSE_median"),
-                                  registry=TD.STUDY_COLUMNS)
+                                  registry=TD.study_columns(S.summary(self.jobs)))
 
     @ui.refreshable
     def fits_panel(self) -> None:

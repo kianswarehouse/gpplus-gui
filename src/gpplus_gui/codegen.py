@@ -195,6 +195,10 @@ def generate_script(spec: ModelSpec, data_path: Optional[str] = None, save_model
     ``data_path`` overrides ``spec.data.path`` (used when the data came from Python
     arrays and was saved next to the script).
     """
+    if spec.is_multi_output:  # several outputs: GP+'s multitask GP (codegen_mo.py)
+        from .codegen_mo import generate
+
+        return generate(spec, data_path=data_path, save_model=save_model)
     problems = spec.problems()
     if problems:
         raise ValueError(" ".join(problems))

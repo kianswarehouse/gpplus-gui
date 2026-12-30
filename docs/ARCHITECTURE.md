@@ -56,6 +56,7 @@ Feature modules used by the page (each small, with its own tests):
 |---|---|
 | `experiment.py` | `.gpexp` files and the experiments folder (save, open, list, rename, duplicate, delete, import) |
 | `predictnew.py` | predictions of a trained run on a new data file (same preprocessing, original units) |
+| `codegen_mo.py` | the script for a multi-output model (GP+'s MTGPR, K = B ⊗ Kx); `codegen.generate_script` hands over to it |
 | `tabledesign.py`, `tabledialog.py` | table designs (columns, order, formats, pivot) and their CSV / Markdown / LaTeX renderers; the dialog |
 | `figexport.py` | figure export with presets (size, DPI, font, PNG / SVG) |
 | `matrixflow.py` | the GP as matrices (X, hyperparameters, K, f, y; one prediction) as SVG |
@@ -111,3 +112,17 @@ imports or resets them.
 `pytest tests` (about 340 tests; the slow ones run real GP+ scripts). Run them from a copy of the tree that is not
 being edited (scripts started by the tests import the source files while they run). The fixtures in
 `tests/conftest.py` give a small mixed (continuous + categorical + source) dataset and spec.
+
+## Multi-output models
+
+`KernelSpec.multitask` (and `task_rank`) turns several output columns into one model. The pieces:
+
+- `ModelSpec.outputs` / `is_multi_output`; `Design.Y` and `Prepared.Y_train` / `Y_test` / `y_scalers` (one transform
+  per output, fitted on its training rows; `preprocess.inverse_output`).
+- `codegen_mo.py` writes the script; `recording.save_multitask_run` saves the ordinary run file plus arrays with one
+  column per output and `manifest.test.metrics_per_output` (`metrics` holds their means). Old run files are unchanged.
+- `runfile.OutputView(run, j)` shows one output as an ordinary `GPRun`, so the Training view, metrics, tables and
+  predictions need no special cases; `metrics.per_output` turns a multi-output run into one table row per output.
+- Studies: the script reports `RRMSE[name]` etc.; `study.summary` adds their medians and
+  `tabledesign.study_columns` offers them as columns.
+- `matrixflow.multitask_svg` draws B ⊗ Kx (B from the shown run, else the data's output correlation).

@@ -681,6 +681,8 @@ class ViewsMixin:
             c = float(mf["c"]) if "c" in mf else (float(np.mean(yp)) if len(yp) else 0.0)
             self.mf_build.content = matrixflow.build_svg(Xp, adapter.hyperparameters(self.cov_kernel, self.s.spec),
                                                          K, noise, c, n_total=n_all)
+            if self.s.spec.is_multi_output:
+                self.mf_build.content += self._multitask_picture(matrixflow, K, keep, n_all)
             row = min(int(mf["row"]), len(mf["X_test"]) - 1)
             xs = mf["X_test"][row]
 
@@ -695,6 +697,23 @@ class ViewsMixin:
         except Exception as exc:  # noqa: BLE001
             self.mf_build.content = f"<span class='text-negative text-xs'>Cannot draw the matrices: " \
                                     f"{html.escape(str(exc))}</span>"
+
+    def _multitask_picture(self, matrixflow, Kx, keep, n_all) -> str:
+        """B ⊗ Kx: B from the shown run when it is a multi-output run of these outputs, else the data's."""
+        spec, B, learned = self.s.spec, None, False
+        run = self.run._parent if isinstance(getattr(self, "run", None), OutputView) else None
+        if run is not None and run.outputs == spec.outputs:
+            B = matrixflow.task_covariance(run.state_dict())
+            learned = B is not None
+        if B is None:
+            Y = np.asarray(self.s.prepared().Y_train, dtype=float)[keep]
+            B = np.corrcoef(Y.T) if len(Y) > 1 else np.eye(len(spec.outputs))
+        head = ("<div class='text-xs text-grey-7' style='margin-top:6px'>Several outputs: the covariance of all "
+                f"{n_all * len(spec.outputs)} training values ({n_all} rows × {len(spec.outputs)} outputs) is B ⊗ Kx. "
+                "The picture above is for the first output, "
+                f"{html.escape(spec.outputs[0])}.</div>")
+        return head + matrixflow.multitask_svg(Kx, B, spec.outputs, int(spec.kernel.task_rank), learned,
+                                               n_total=n_all)
 
     def _show_psd(self) -> None:
         """Say whether K is a valid covariance matrix (no negative eigenvalues)."""

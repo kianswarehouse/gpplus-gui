@@ -341,6 +341,38 @@ def _version(pkg: str) -> str:
         return "unknown"
 
 
+def save_multitask_run(path, trainer: GPTrainer, results: list, *, X_test, Y_test, Y_test_scaled,
+                       inverses: Sequence[Callable], outputs: Sequence[str], **kwargs) -> Path:
+    """A multi-output run: the ordinary run file (restarts, histories, the selected model) plus every output's
+    test predictions (arrays with one column per output) and test metrics (``metrics_per_output``; ``metrics``
+    holds their means, so tables and summaries have one number per score)."""
+    kwargs.setdefault("per_restart_predictions", False)
+    kwargs["test_curve_points"] = 0
+    path = save_training_run(path, trainer, results, **kwargs)
+    model = trainer.model
+    Y_test, Y_s = np.asarray(Y_test, dtype=float), np.asarray(Y_test_scaled, dtype=float)
+    update: dict = {"outputs": list(outputs), "multi_output": True}
+    arrays: dict = {}
+    if X_test is not None and len(Y_s):
+        mean, _lo, _hi, std = evaluate_gp_model(model, X_test)
+        mean, std = _np(mean.detach()).reshape(len(Y_s), -1), _np(std.detach()).reshape(len(Y_s), -1)
+        mean_o = np.column_stack([inverses[j](mean[:, j]) for j in range(mean.shape[1])])
+        lo_o = np.column_stack([inverses[j](mean[:, j] - 1.959964 * std[:, j]) for j in range(mean.shape[1])])
+        hi_o = np.column_stack([inverses[j](mean[:, j] + 1.959964 * std[:, j]) for j in range(mean.shape[1])])
+        per = [test_metrics(mean[:, j], std[:, j], Y_s[:, j], mean_o[:, j], Y_test[:, j], lo_o[:, j], hi_o[:, j])
+               for j in range(mean.shape[1])]
+        keys = set.intersection(*(set(m) for m in per)) if per else set()
+        avg = {k: float(np.mean([m[k] for m in per if m[k] is not None])) for k in keys
+               if all(isinstance(m[k], (int, float)) or m[k] is None for m in per)
+               and any(m[k] is not None for m in per)}
+        update["test"] = {"n": int(len(Y_s)), "metrics": avg, "metrics_per_output": per, "prediction_rows": "selected"}
+        arrays = {"y_test": Y_test.astype(np.float32), "y_test_scaled": Y_s.astype(np.float32),
+                  "test_mean": mean[None].astype(np.float32), "test_std": std[None].astype(np.float32),
+                  "test_mean_original": mean_o[None].astype(np.float32)}
+    runfile.add_arrays(path, arrays, update)
+    return Path(path)
+
+
 def save_training_run(
     path,
     trainer: GPTrainer,

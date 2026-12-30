@@ -8,6 +8,7 @@ functions, so the GUI preview and the script always agree
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Optional
 
 import numpy as np
 
@@ -46,6 +47,9 @@ class Prepared:
     train_idx: np.ndarray
     test_idx: np.ndarray
     scaler: Scaler
+    Y_train: Optional[np.ndarray] = None  # (n_train, T) every output of a multi-output model, each transformed
+    Y_test: Optional[np.ndarray] = None
+    y_scalers: Optional[list] = None  # per output: (kind, params, state); inverse_y_j uses them
 
 
 def transform_column(kind: str, params: dict, train: np.ndarray, test: np.ndarray):
@@ -71,7 +75,23 @@ def prepare(design: Design, pp: PreprocessSpec, continuous: list[str], output: s
     kind, params = pp.transform_for(output, is_output=True)
     y_train, y_test, state = transform_column(kind, params, design.y[train_idx], design.y[test_idx])
     scaler.y_kind, scaler.y_params, scaler.y_state = kind, params, state
-    return Prepared(X_train, y_train, X_test, y_test, train_idx, test_idx, scaler)
+    if design.Y is None:
+        return Prepared(X_train, y_train, X_test, y_test, train_idx, test_idx, scaler)
+    Ytr, Yte, ys = [], [], []
+    for j, name in enumerate(design.outputs):  # each output gets its own transform, fitted on its training rows
+        kind_j, params_j = pp.transform_for(name, is_output=True)
+        a, b, st = transform_column(kind_j, params_j, design.Y[train_idx, j], design.Y[test_idx, j])
+        Ytr.append(a)
+        Yte.append(b)
+        ys.append((kind_j, params_j, st))
+    return Prepared(X_train, y_train, X_test, y_test, train_idx, test_idx, scaler,
+                    np.column_stack(Ytr), np.column_stack(Yte), ys)
+
+
+def inverse_output(prepared: Prepared, j: int, values: np.ndarray) -> np.ndarray:
+    """Output ``j`` of a multi-output model back in original units."""
+    kind, _params, state = prepared.y_scalers[j]
+    return INVERSE[kind](np.asarray(values, dtype=float), state)
 
 
 def advice(design: Design, pp: PreprocessSpec, continuous: list[str], output: str) -> list[str]:
