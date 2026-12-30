@@ -15,6 +15,8 @@ Layout
 from __future__ import annotations
 
 import html
+import json
+import time
 import math
 import traceback
 from pathlib import Path
@@ -1004,10 +1006,13 @@ class MainPage:
             client = ui.context.client
 
             async def show_start():
-                await client.connected()  # a dialog opened before the browser is connected is lost
-                with client:
-                    self.start_page()
-            ui.timer(0.3, show_start, once=True)
+                try:
+                    await client.connected(timeout=30)  # a dialog opened before the browser connects is lost
+                    with client.layout:
+                        self.start_page()
+                except Exception as exc:  # noqa: BLE001  (the start page is a convenience)
+                    print(f"start page: {exc!r}")
+            ui.timer(0.5, show_start, once=True)
 
     def _record_history(self) -> None:
         """Keep an undo step when the builder settings changed (new data starts a new history)."""
@@ -1384,6 +1389,47 @@ class MainPage:
             ui.button(icon="close", on_click=dismiss).props("flat round dense size=sm") \
                 .tooltip("Hide this until the next version")
 
+    def export_settings(self) -> None:
+        from . import settingsio
+
+        target = Path(self.s.project_dir) / f"gpplus_gui_settings_{time.strftime('%Y%m%d')}.zip"
+        settingsio.export_zip(target)
+        self.log(f"Exported settings to {target}")
+        ui.notify(f"Saved {target}", type="positive")
+
+    async def import_settings(self) -> None:
+        from . import settingsio
+
+        src = await filepicker.pick("open", "settings_zip", folder=filepicker.start_folder(None, self.s.project_dir))
+        if not src:
+            return
+        try:
+            backup = settingsio.import_zip(src)
+        except Exception as exc:  # noqa: BLE001
+            self.fail("Could not import the settings", exc)
+            return
+        ui.notify(f"Imported. The old settings are in {backup}. Restart the app to use all of them.", type="positive",
+                  multi_line=True)
+
+    def reset_settings(self) -> None:
+        from . import settingsio
+
+        with ui.dialog() as d, ui.card():
+            ui.label("Reset settings to the defaults?").classes("font-medium")
+            ui.label("Settings, layout and the Training view's layout go back to the defaults. Your table designs, "
+                     "figure presets and recent files stay. The current files are moved to a backup folder.") \
+                .classes("text-sm text-grey-8").style("max-width: 28rem")
+
+            def go():
+                backup = settingsio.reset()
+                d.close()
+                ui.notify(f"Reset. Backup in {backup}. Restart the app to use the defaults everywhere.",
+                          multi_line=True)
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Cancel", on_click=d.close).props("flat")
+                ui.button("Reset", on_click=go).props("color=negative")
+        d.open()
+
     def settings_dialog(self) -> None:
         """App-wide settings: GPplus verbosity for every script the GUI starts, and the benchmark setup."""
         draft = {"verbosity": SETTINGS.verbosity, "bench_repo": SETTINGS.bench_repo,
@@ -1395,8 +1441,19 @@ class MainPage:
                  "check_upstream_hours": SETTINGS.check_upstream_hours, "support_repo": SETTINGS.support_repo,
                  "custom_metrics": SETTINGS.custom_metrics}
         layout = self.prefs.layout()  # Settings > Layout, edited as a draft too
-        with ui.dialog() as dialog, ui.card().classes("w-[44rem] gap-3").style("max-height: 90vh; overflow: auto"):
-            ui.label("Settings").classes("text-lg font-semibold")
+        with ui.dialog() as dialog, ui.card().classes("w-[44rem] gap-3 gp-settings") \
+                .style("max-height: 90vh; overflow: auto"):
+            with ui.row().classes("w-full items-center no-wrap gap-2"):
+                ui.label("Settings").classes("text-lg font-semibold")
+                ui.space()
+                ui.input(placeholder="Search settings").props("dense clearable outlined").classes("w-56") \
+                    .on("update:model-value", lambda e: ui.run_javascript(
+                        "gpFilterSettings(" + json.dumps(str(e.args or "")) + ")"), throttle=0.2)
+                with ui.button(icon="more_vert").props("flat dense round"):
+                    with ui.menu():
+                        ui.menu_item("Export settings...", on_click=lambda: self.export_settings())
+                        ui.menu_item("Import settings...", on_click=lambda: self.import_settings())
+                        ui.menu_item("Reset to defaults...", on_click=lambda: self.reset_settings())
             ui.label("GPplus verbosity").classes("font-medium")
             ui.label("How much GPplus prints in every script the GUI runs: builder runs and benchmark jobs, the "
                      "main process and each restart's worker. Saved for next time.").classes("text-xs text-grey-7")

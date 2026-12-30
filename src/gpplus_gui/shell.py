@@ -87,6 +87,7 @@ class Shell:
         """Two page-wide key listeners: one that waits while a field has the focus (most shortcuts), one that
         does not (the ``global_`` ones: palette, save, run)."""
         ui.add_head_html(PREVENT_JS)
+        ui.add_head_html(SETTINGS_JS)
         ui.keyboard(on_key=lambda e: self._on_key(e, typing=False))
         ui.keyboard(on_key=lambda e: self._on_key(e, typing=True), ignore=[])
 
@@ -197,6 +198,19 @@ class Shell:
         if lbl is not None and lbl.text != text:
             lbl.text = text
 
+
+SETTINGS_JS = """<script>
+// Settings search: show the dialog's rows whose text contains every word typed (section titles stay visible).
+window.gpFilterSettings = function (q) {
+  const card = document.querySelector('.gp-settings'); if (!card) return;
+  const words = (q || '').toLowerCase().split(/\\s+/).filter(Boolean);
+  for (const el of card.children) {
+    if (el === card.firstElementChild) continue;
+    const t = (el.innerText || '').toLowerCase();
+    el.style.display = !words.length || words.every(w => t.includes(w)) ? '' : 'none';
+  }
+};
+</script>"""
 
 # The browser's own Ctrl+S / Ctrl+O / Ctrl+K ... would open its dialogs over the app's.
 PREVENT_JS = """<script>
