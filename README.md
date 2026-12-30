@@ -70,6 +70,26 @@ import gpplus_gui
 gpplus_gui.launch(X, y, x_names=["span", "area"])  # numpy arrays, torch tensors or a DataFrame
 ```
 
+## Shortcuts and the command palette
+
+**Ctrl+K** (or Ctrl+Shift+P) opens the command palette: type a few letters of any action. **Ctrl+/** lists every
+shortcut. The main ones:
+
+| Shortcut | Action | Shortcut | Action |
+| --- | --- | --- | --- |
+| Ctrl+S / Ctrl+Shift+S | Save project / Save as | Ctrl+Enter | Run (train) |
+| Ctrl+O | Open project | Ctrl+Shift+X | Stop |
+| Ctrl+Alt+S | Save experiment | Ctrl+E | Experiments manager |
+| Ctrl+B | Experiment explorer (side panel) | Ctrl+T | Table designer |
+| Ctrl+I | Data inspector | Ctrl+Shift+E | Predict on a new data file |
+| Ctrl+Z / Ctrl+Y | Undo / redo (builder settings) | Ctrl+1 ... Ctrl+6 | Data, Preprocessing, Covariance, Model, Inits, Training views |
+| Alt+1 / 2 / 3 | Builder / Studies / Benchmarks | Ctrl+J | Show or hide the script |
+| Ctrl+Alt+D | Night mode | Ctrl+, | Settings |
+| F1 | Help | Ctrl+Shift+H | Start page |
+
+The **status bar** (bottom) shows the open file (a dot when there are unsaved changes), the data, the kernel, the
+run state, the recording choice (click to change), errors of this session (click for the list) and the GP+ in use.
+
 ## The window
 
 | Area | What it does |
@@ -539,30 +559,10 @@ finished jobs. `headless.import_rows` brings results made elsewhere into the sam
 
 ## Code layout
 
-| File | Role |
-| --- | --- |
-| `spec.py` | `ModelSpec`: every choice as plain data, saved as `.gpplus.json` |
-| `data.py` | Loading CSV / Excel / .npy / .npz / arrays, role guesses, one-hot design matrix |
-| `transforms.py` | The transform functions; the generated script copies them verbatim |
-| `preprocess.py` | Train/test split and per-variable transforms |
-| `folds.py` | A fixed test set + nested training folds for any table; the generated script copies `split_labels` |
-| `viz.py` | The data matrix drawing (SVG) |
-| `kernel_expr.py` | Kernel expressions: parsing, output-scale placement, the equation (LaTeX / MathML) and the GPplus code |
-| `composer.py` | The drag-and-drop kernel composer |
-| `adapter.py` | **The GUI's main GPplus import.** Update it when the GPplus API changes |
-| `hyper.py` | Initializations and priors: GP+'s initializer defaults, the restarts' starting values, saved sets, the script's `add_priors` |
-| `recording.py` | `RecordingTrainer` and `save_training_run`, used by generated scripts (also imports GPplus) |
-| `runfile.py` | Reads and writes `.gprun` files (numpy only) |
-| `trainviz.py` | Charts of the Training tab |
-| `synthetic.py` | Test functions and Sobol / LHS / random sampling for generated data |
-| `codegen.py` | Spec to script / notebook |
-| `runner.py` | Runs the script in a separate process and streams its output |
-| `settings.py` | App-wide settings (verbosity, benchmark repository and Python), `~/.gpplus_gui/settings.json` |
-| `benchmark.py` | Benchmark suites, job list, result files and the job queue (one process per job) |
-| `benchmonitor.py` | Reads GPplus's live events (`gpplus.monitor`) and draws the live charts |
-| `benchpage.py` | The Benchmarks page |
-| `session.py` | Autosave of the last session to `~/.gpplus_gui/session/` and restoring it at start |
-| `state.py`, `app.py` | App state and the NiceGUI window |
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the module map, how a change flows through the app, and how to
+add a metric, a plot, a command, a kernel or a setting. In short: `spec.py` holds every builder choice,
+`codegen.py` turns it into the script, `recording.py` / `runfile.py` / `experiment.py` are the saved files,
+`app.py` + `page_*.py` (sharing `pagecommon.py`) are the window, `shell.py` the commands, shortcuts and status bar.
 
 ## Tests
 
