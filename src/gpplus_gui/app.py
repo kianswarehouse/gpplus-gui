@@ -3865,6 +3865,10 @@ class MainPage:
             ui.space()
             self._columns_picker()
             self._master_style_menu()
+            ui.button("Table", icon="table_chart", on_click=lambda: self.open_table_designer()) \
+                .props("flat dense no-caps size=sm color=grey-8") \
+                .tooltip("Table designer: this run, its folds or your experiments as a table; pick the metric "
+                         "columns and their order; export CSV, Markdown or LaTeX")
             order_btn = ui.button("Show and order", icon="tune").props("flat dense no-caps size=sm color=grey-8") \
                 .tooltip("Pick which summary boxes and plots to show, and their order (kept between runs)")
         self.run_info_panel(run)
@@ -4048,6 +4052,8 @@ class MainPage:
                 ui.menu_item("Download CSV", on_click=lambda: self.export_table("csv"))
                 ui.menu_item("Copy as Markdown", on_click=lambda: self.export_table("md"))
                 ui.menu_item("Copy as LaTeX", on_click=lambda: self.export_table("tex"))
+                ui.menu_item("Table designer (columns, order, LaTeX options)...",
+                             on_click=lambda: self.open_table_designer("folds"))
 
     def export_table(self, kind: str) -> None:
         rows = metrics.values(metrics.fold_rows(self.fold_runs), self.table_columns())
@@ -4067,6 +4073,24 @@ class MainPage:
         text = metrics.to_markdown(rows, cols) if kind == "md" else metrics.to_latex(rows, cols)
         ui.clipboard.write(text)
         ui.notify("Table copied as " + ("Markdown" if kind == "md" else "LaTeX"))
+
+    def open_table_designer(self, prefer: str | None = None) -> None:
+        """The table designer with the rows this session can offer: folds, the shown run, the experiments."""
+        from . import tabledesign, tabledialog
+
+        sources = {}
+        if self.fold_runs:
+            sources["Folds of the shown run"] = lambda: metrics.fold_rows(self.fold_runs)
+        if self.s.run_path and Path(self.s.run_path).exists():
+            sources["The shown run"] = lambda: metrics.model_rows([self.s.run_path], [self.s.spec.name])
+        store = experiment.ExperimentStore(self.experiments_dir)
+        sources["Experiments in the project folder (one row each)"] = \
+            lambda: tabledesign.experiment_rows(store.list())
+        if prefer == "experiments":
+            sources = dict(sorted(sources.items(), key=lambda kv: not kv[0].startswith("Experiments")))
+        initial = tabledesign.TableDesign(columns=self.table_columns(), aggs=self.table_aggs(),
+                                          row_title="Fold" if self.fold_runs and prefer != "experiments" else "Model")
+        tabledialog.open_designer(sources, self.s.out_dir, self.s.spec.name, log=self.log, initial=initial)
 
     def fold_table(self) -> None:
         """Every fold of the last run as a row, the chosen metrics as columns (metrics.py); a picker for the folds
@@ -4245,13 +4269,17 @@ class MainPage:
         """The experiments manager: the project folder's experiments, with open / rename / duplicate / delete."""
         store = experiment.ExperimentStore(self.experiments_dir)
         with ui.dialog() as dialog, \
-                ui.card().classes("w-[72rem] max-w-[96vw]").style("max-width: 96vw; max-height: 90vh"):
+                ui.card().style("width: min(72rem, 94vw); max-width: 94vw; max-height: 90vh"):
             with ui.row().classes("w-full items-center"):
                 ui.icon("science", size="22px").classes("text-primary")
                 ui.label("Experiments").classes("text-base font-medium")
                 ui.space()
                 ui.button("Save current...", icon="save",
                           on_click=lambda: (dialog.close(), self.save_experiment_dialog())).props("flat dense no-caps")
+                ui.button("Compare in a table...", icon="table_chart",
+                          on_click=lambda: (dialog.close(), self.open_table_designer("experiments"))) \
+                    .props("flat dense no-caps").tooltip("Every trained experiment as a row of a metrics table: pick "
+                                                         "the columns and their order, export CSV, Markdown or LaTeX")
                 ui.button("Import...", icon="file_download", on_click=lambda: do_import()).props("flat dense no-caps") \
                     .tooltip("Copy an experiment file (.gpexp) from elsewhere into this folder")
                 ui.button(icon="close", on_click=dialog.close).props("flat dense round")
