@@ -29,6 +29,7 @@ from . import (adapter, benchmark, experiment, chartzoom, filepicker, dataviews,
 from .uiprefs import CHOICES, CODE_WIDTHS, CONSOLE_BAR, TEXT_SIZES, UiPrefs
 from . import help as H
 from . import shell
+from . import figexport
 from . import capabilities as caps
 from . import kflow
 from . import support
@@ -454,6 +455,7 @@ class MainPage:
         p = self.prefs
         ui.add_head_html(DARK_CSS)
         ui.add_head_html(shell.STATUS_CSS)
+        ui.add_head_html(figexport.FIG_JS)
         self.dark = ui.dark_mode(bool(p.dark))
         self.shell = shell.Shell()
         if p.density == "compact":
@@ -3989,12 +3991,17 @@ class MainPage:
                 self._draggable(cell, "plots", key, "outline-color")
                 with cell:
                     st = self.plot_style(key)
-                    ui.echart(plotstyle.apply(self.charts[key], st)).classes("w-full gp-chart") \
+                    chart_el = ui.echart(plotstyle.apply(self.charts[key], st)).classes("w-full gp-chart") \
                         .style(f"height: {plotstyle.height_px(st, span)}px")
                     self._resize_handles(cell, key, self.training_content.refresh)
                     with ui.row().classes("absolute top-0 right-0 gap-0 no-wrap opacity-30 hover:opacity-100") \
                             .style("z-index: 1"):
                         self._plot_gear(key)
+                        ui.button(icon="file_download",
+                                  on_click=lambda c=chart_el, key=key: figexport.export_dialog(
+                                      c, f"{self.s.spec.name}_{trainlayout.plot_label(key)}", self.s.out_dir, self.log)) \
+                            .props("flat round dense size=xs color=grey-7") \
+                            .tooltip("Export this figure: paper / slide presets, size, DPI, font size, PNG or SVG")
                         self._width_menu(key, compact=True)
                         ui.button(icon="close", on_click=lambda key=key: self.toggle_item("plots", key, False)) \
                             .props("flat round dense size=xs color=grey-7") \
