@@ -98,6 +98,12 @@ class StudyPage:
                  "folder; finished jobs are skipped when you run the study again.").classes("text-xs text-grey-7")
         H.in_progress("studies")
         H.how_to("studies")
+        with ui.row().classes("items-center gap-2"):
+            ui.button("Set up a comparison study...", icon="auto_awesome", on_click=self.comparison_wizard) \
+                .props("unelevated dense no-caps color=primary") \
+                .tooltip("Pick kernels, restarts, optimizers and losses to try on the Builder's setup, plus baseline "
+                         "models; the study gets one model per combination")
+            ui.label("or add datasets and models one by one below").classes("text-xs text-grey-7")
         H.planned("comparison")
         with ui.row().classes("gap-3 items-end w-full"):
             ui.input("Study name", on_change=lambda _: self.changed()).bind_value(st, "name") \
@@ -171,6 +177,80 @@ class StudyPage:
                 out = ui.input("Output column").props("dense").classes("w-28")
                 ui.button(icon="add", on_click=lambda: self.add_file_dataset(name.value, path.value, out.value)) \
                     .props("flat dense round")
+
+    def comparison_wizard(self) -> None:
+        """Make the model grid of a comparison study from the Builder's setup (comparison.py)."""
+        from . import comparison as C
+
+        spec = self.current_spec()
+        if spec is None:
+            ui.notify("Set up a model in the Builder first.", type="warning")
+            return
+        pick = {"kernels": [], "restarts": "", "optimizers": [], "losses": [], "baselines": [],
+                "data": bool(spec.data.path and spec.output)}
+        with ui.dialog() as dialog, ui.card().style("width: min(46rem, 94vw); max-width: 94vw; max-height: 90vh"):
+            ui.label("Set up a comparison study").classes("text-base font-medium")
+            ui.label("Starts from the Builder's GP setup (kernel, inits / priors, trainer). Tick what to vary: the "
+                     "study gets one model for every combination, all fitted on the same splits and scored the same "
+                     "way. Leave an axis empty to keep the Builder's value.").classes("text-xs text-grey-7")
+            count = ui.label().classes("text-sm font-medium")
+
+            def models():
+                rs = [int(x) for x in pick["restarts"].replace(",", " ").split() if x.isdigit()]
+                return (C.grid(spec.kernel, spec.hyper, spec.train, pick["kernels"], rs, pick["optimizers"],
+                               pick["losses"]) + C.baselines(pick["baselines"]))
+
+            def update():
+                n = len(models())
+                ds = len(self.study.datasets) + (1 if pick["data"] else 0)
+                count.text = f"{n} models × {max(ds, 1)} dataset(s) × {self.study.repeats} split(s) = " \
+                             f"{n * max(ds, 1) * self.study.repeats} fits"
+
+            def toggles(key, options):
+                with ui.row().classes("gap-2"):
+                    for lab in options:
+                        ui.checkbox(lab, on_change=lambda e, lab=lab: (
+                            pick[key].append(lab) if e.value else pick[key].remove(lab), update())) \
+                            .props("dense").classes("text-sm")
+            ui.label("Kernels").classes("text-xs font-medium text-grey-8 mt-1")
+            toggles("kernels", list(C.KERNEL_CHOICES))
+            ui.label("Trainer").classes("text-xs font-medium text-grey-8 mt-1")
+            ui.input("Restarts to try (e.g. 4, 16, 64)", on_change=lambda e: (pick.update(restarts=e.value or ""),
+                                                                            update())).props("dense").classes("w-64")
+            toggles("optimizers", list(C.OPTIMIZER_CHOICES))
+            toggles("losses", list(C.LOSS_CHOICES))
+            ui.label("Baselines (same data, splits and scores)").classes("text-xs font-medium text-grey-8 mt-1")
+            with ui.row().classes("gap-2"):
+                for key, (_p, label, package) in EXTERNAL_MODELS.items():
+                    ok = is_installed(package)
+                    ui.checkbox(label + ("" if ok else f" (pip install {package})"),
+                                on_change=lambda e, key=key: (pick["baselines"].append(key) if e.value
+                                                              else pick["baselines"].remove(key), update())) \
+                        .props("dense").classes("text-sm").set_enabled(ok)
+            ui.checkbox("Add the Builder's data as a dataset", value=pick["data"],
+                        on_change=lambda e: (pick.update(data=bool(e.value)), update())).props("dense") \
+                .classes("text-sm mt-1").set_enabled(bool(spec.data.path and spec.output))
+            ui.label("Planned: imported, already-trained GP models (no refit) and a neural-network baseline.") \
+                .classes("text-xs text-grey-6")
+            update()
+
+            def add():
+                new = models()
+                taken = [m.name for m in self.study.models]
+                for m in new:
+                    m.name = self._unique(m.name, taken)
+                    taken.append(m.name)
+                self.study.models.extend(new)
+                if pick["data"]:
+                    self.add_builder_dataset()
+                self.models_panel.refresh()
+                self.changed()
+                ui.notify(f"Added {len(new)} models")
+                dialog.close()
+            with ui.row().classes("w-full justify-end gap-2"):
+                ui.button("Cancel", on_click=dialog.close).props("flat")
+                ui.button("Add to the study", icon="add", on_click=add).props("unelevated")
+        dialog.open()
 
     async def pick_experiment(self, what: str, name: str = "") -> None:
         from . import experiment as E
