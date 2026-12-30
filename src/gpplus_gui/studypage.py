@@ -512,7 +512,7 @@ class StudyPage:
         tabledialog.open_designer({f"Study {self.study.name} (one row per dataset and model)":
                                    lambda: TD.study_rows(S.summary(self.jobs))},
                                   folder, S._safe(self.study.name),
-                                  initial=TD.TableDesign(columns=list(TD.STUDY_DEFAULT), row_title="Dataset · model",
+                                  initial=TD.TableDesign(columns=list(TD.STUDY_DEFAULT), row_title="Dataset",
                                                          pivot="RRMSE_median"),
                                   registry=TD.STUDY_COLUMNS)
 
