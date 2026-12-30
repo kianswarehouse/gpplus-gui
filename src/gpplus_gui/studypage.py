@@ -47,7 +47,22 @@ class StudyPage:
         self.runner = runner
         self.current_spec = current_spec
         self.study = load_draft()
-        self.jobs: list[S.StudyJob] = []
+        self.jobs: list[S.StudyJob] = list(runner.jobs) or self._finished_jobs()  # results survive a page reload
+
+    def _finished_jobs(self) -> list[S.StudyJob]:
+        """The draft study's jobs that already finished (their scores are on disk), so a new page shows them."""
+        try:
+            out_dir = Path(self.study.output_dir) / S._safe(self.study.name)
+            jobs = self.study.jobs()
+        except Exception:  # noqa: BLE001
+            return []
+        done = []
+        for job in jobs:
+            folder = job.folder(out_dir)
+            if (folder / "done.json").exists():
+                job.rows, job.status = S.read_rows(folder / "scores.jsonl"), "skipped"
+                done.append(job)
+        return jobs if done else []
 
     # ------------------------------------------------------------------ layout
     def build(self) -> None:
@@ -701,7 +716,7 @@ class StudyPage:
                 r = at.get((ds, m))
                 v = r.get("RRMSE_median") if r else None
                 data.append({"value": v, "iqr": r.get("RRMSE_iqr") if r else None} if v is not None else None)
-            series.append({"name": m, "type": "bar", "data": data})
+            series.append({"name": m, "type": "scatter", "symbolSize": 11, "data": data})
         if not series:
             return
         ui.echart({
@@ -712,7 +727,7 @@ class StudyPage:
                         " + (p.data && p.data.iqr != null ? ` (IQR ${p.data.iqr.toPrecision(3)})` : '')"},
             "legend": {"bottom": 0, "type": "scroll"},
             "grid": {"left": 60, "right": 20, "top": 40, "bottom": 60},
-            "xAxis": {"type": "category", "data": datasets},
+            "xAxis": {"type": "category", "data": datasets, "splitLine": {"show": True}},
             "yAxis": {"type": "log", "name": "RRMSE", "nameLocation": "middle", "nameGap": 44},
             "series": series,
         }).classes("w-full").style(f"height: {300 + 12 * max(0, len(models) - 6)}px")

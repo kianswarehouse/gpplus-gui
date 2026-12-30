@@ -110,7 +110,10 @@ STYLE = """<style>
 .gp-header{height:var(--gp-top)}
 .gp-header .q-btn{font-size:13px}
 .gp-header .q-btn__content{flex-wrap:nowrap;white-space:nowrap}
-@media (max-width:1400px){.gp-header .q-btn .q-icon + .block{display:none}}
+@layer theme {  /* the first layer: its !important wins over Quasar's .block { display: block !important } */
+  @media (max-width:1400px){.gp-header .q-btn .q-icon + .block{display:none !important}}
+}
+@media (max-width:1400px){.gp-header .q-btn-group .q-btn{padding:0 6px;font-size:12px}}
 .q-stepper__tab{padding:6px 14px}
 .q-stepper--vertical{padding:6px 0}
 .q-stepper--vertical .q-stepper__step-inner{padding:0 12px 10px 40px}

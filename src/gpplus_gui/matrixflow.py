@@ -128,9 +128,9 @@ def row_svg(items: list, height_pad: float = 60.0) -> str:
             sizes.append((26.0, 0.0))
             continue
         col = it if isinstance(it, list) else [it]
-        ws = [b.values.shape[1] * _px(b) for b in col]
+        ws = [max(b.values.shape[1] * _px(b), 6.2 * max(len(b.caption), len(b.name) * 1.4)) for b in col]
         hs = [b.values.shape[0] * _px(b) for b in col]
-        sizes.append((max(ws) + 24, sum(hs) + 48 * (len(col) - 1)))
+        sizes.append((max(ws) + 24, sum(hs) + 48 * (len(col) - 1)))  # wide enough for the captions too
     tallest = max((h for _, h in sizes), default=40.0)
     mid = top + tallest / 2
     for it, (w, h) in zip(items, sizes):

@@ -46,6 +46,9 @@ class ViewsMixin:
                 self.composer.equation_panel()
             with ui.column().style("flex: 0 0 auto"):
                 self.cov_view()
+        # the matrix diagram gets the full width below (it is wide); cov_view fills it (_draw_matrix_area)
+        self.matrix_holder = ui.column().classes("w-full gap-0").style("min-width: 0")
+        self._draw_matrix_area()
 
     @ui.refreshable
     def data_view(self) -> None:
@@ -517,12 +520,14 @@ class ViewsMixin:
 
     @ui.refreshable
     def cov_view(self) -> None:
+        self._mf_args = None  # set again below when the kernel builds
         problems = self.s.spec.problems(preview=True) if self.s.df is not None else []
         if self.s.df is None or problems:
             msg = "Pick inputs and an output to see the kernel's covariance matrix."
             if problems and problems[0].startswith("Kernel"):
                 msg = "Fix the kernel expression above to see its covariance matrix."
             ui.label(msg).classes("text-grey-7")
+            self._draw_matrix_area()
             return
         try:
             design, prep = self.s.design(), self.s.prepared()
@@ -537,6 +542,7 @@ class ViewsMixin:
             hypers = adapter.hyperparameters(self.cov_kernel, self.s.spec)
         except Exception as exc:  # noqa: BLE001
             ui.label(f"Cannot build the kernel: {exc}").classes("text-negative")
+            self._draw_matrix_area()
             return
         sort_by = self.s.spec.continuous[0] if self.s.spec.continuous else "row order"
         with ui.row().classes("w-full no-wrap gap-4"):
@@ -563,7 +569,8 @@ class ViewsMixin:
                     .props("flat dense no-caps").set_enabled(bool(trained))
                 ui.label("from the run shown in the Training view" if trained else
                          "(train, or open a run, to use its values)").classes("text-xs text-grey-7")
-        self.matrix_flow_panel(hypers, prep)
+        self._mf_args = (hypers, prep)
+        self._draw_matrix_area()
 
     def _trained_values(self) -> dict:
         """The shown run's selected restart as {(param, index): value} in the units the sliders use (log10 ...)."""
@@ -604,6 +611,16 @@ class ViewsMixin:
             ui.notify("The shown run's kernel does not match the Builder's kernel any more.", type="warning")
         self.cov_view.refresh()
 
+    def _draw_matrix_area(self) -> None:
+        holder, args = getattr(self, "matrix_holder", None), getattr(self, "_mf_args", None)
+        if holder is None:
+            return
+        holder.clear()
+        if args is None:  # no data or a kernel that cannot be built: no diagram
+            return
+        with holder:
+            self.matrix_flow_panel(*args)
+
     def matrix_flow_panel(self, hypers, prep) -> None:
         """The GP as matrices (matrixflow.py): building the model and one prediction, with the slider values."""
         self._mf = {"hypers": hypers, "y": np.asarray(prep.y_train, dtype=float).reshape(-1),
@@ -612,12 +629,12 @@ class ViewsMixin:
         self._mf.update(getattr(self, "_mf_trained", None) or {})  # noise and mean of the shown run, if asked
         with ui.expansion("The GP as matrices: from X to y, and one prediction", icon="grid_view",
                           value="cov.matrix_flow" in set(self.prefs.open_steps.split(","))) \
-                .props("dense").classes("w-full gp-substep mt-2") as exp:
+                .props("dense").classes("w-full gp-substep mt-2").style("max-width: 100%; min-width: 0") as exp:
             exp.on_value_change(lambda e: self._remember_open("matrix_flow", e.value))
             ui.label("Each block is a matrix with its real size under it (big ones are drawn shrunk). The values are "
                      "your data after preprocessing and the slider values above, so moving a slider changes K, the "
                      "draw of f and the prediction. Colours: light = small, dark = large (ε: red below 0, blue "
-                     "above). Multi-output models and the trained values come later.").classes("text-xs text-grey-7")
+                     "above).").classes("text-xs text-grey-7").style("white-space: normal; max-width: 100%")
             with ui.row().classes("items-center gap-4"):
                 ui.label("Noise σ²ₙ (log10)").classes("text-xs")
                 ui.slider(min=-8, max=1, step=0.1, value=round(float(self._mf.get("noise", -2.0)), 1)).props("dense label") \
@@ -629,10 +646,10 @@ class ViewsMixin:
                 ui.slider(min=0, max=max(n_test - 1, 0), step=1, value=0).props("dense label").classes("w-48") \
                     .on("update:model-value", lambda e: self._set_mf("row", int(e.args)), throttle=0.15)
             ui.label("1. Building the model").classes("text-xs font-medium mt-1")
-            self.mf_build = ui.html().classes("w-full").style("overflow-x: auto")
+            self.mf_build = ui.html().classes("w-full").style("overflow-x: auto; max-width: 100%; min-width: 0")
             ui.label("2. One prediction: ŷ = c + k* (K + σ²ₙI)⁻¹ (y − c),  σ*² = k(x*, x*) − k* (K + σ²ₙI)⁻¹ k*ᵀ") \
                 .classes("text-xs font-medium mt-1")
-            self.mf_pred = ui.html().classes("w-full").style("overflow-x: auto")
+            self.mf_pred = ui.html().classes("w-full").style("overflow-x: auto; max-width: 100%; min-width: 0")
         self._mf.setdefault("noise", -2.0)
         self._mf.setdefault("row", 0)
         self._update_matrix_flow()
