@@ -35,3 +35,35 @@ def test_build_picture_labels_real_sizes_and_shrinks_big_matrices():
         assert size in svg
     assert MF._shrink(K).shape == (MF.MAX_CELLS, MF.MAX_CELLS)
     assert [b.name for b in MF.hyper_blocks(hypers)] == ["ω", "σ²"]
+
+
+class _FakeRun:
+    def __init__(self, arrays):
+        self.a = arrays
+
+    def __contains__(self, k):
+        return k in self.a
+
+    def __getitem__(self, k):
+        return self.a[k]
+
+    def prediction(self, k):
+        return self.a[k]
+
+
+def test_parity_interval_in_original_units_linear_and_log():
+    from gpplus_gui.trainviz import _interval_original
+
+    rng = np.random.default_rng(2)
+    ys = rng.normal(size=20)
+    ms, sd = ys + 0.1 * rng.normal(size=20), np.full(20, 0.2)
+    ok = np.ones(20, bool)
+    lin = _FakeRun({"test_mean": ms, "test_std": sd, "test_mean_original": 5 + 3 * ms, "y_test": 5 + 3 * ys,
+                    "y_test_scaled": ys})
+    lo, up = _interval_original(lin, ok)
+    assert np.allclose(up - lo, 3 * 2 * 1.96 * 0.2)
+    log = _FakeRun({"test_mean": ms, "test_std": sd, "test_mean_original": np.exp(ms), "y_test": np.exp(ys),
+                    "y_test_scaled": ys})
+    lo, up = _interval_original(log, ok)
+    assert np.all(lo < np.exp(ms)) and np.all(up > np.exp(ms))
+    assert _interval_original(_FakeRun({"test_mean": ms}), ok) is None

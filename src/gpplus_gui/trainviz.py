@@ -435,6 +435,37 @@ def _parity_folds(run) -> Optional[dict]:
     return opt
 
 
+def _interval_original(run, ok) -> Optional[tuple[np.ndarray, np.ndarray]]:
+    """The 95% predictive interval of the test points in original y units, or None when it cannot be told.
+
+    The run keeps the mean and std in scaled units and the mean in original units; the scaled -> original map
+    (the output transform, monotone) is read off the pairs the file holds (test means and test targets in both
+    units), so log and other non-linear output transforms are handled too."""
+    need = ("test_std", "test_mean", "test_mean_original", "y_test", "y_test_scaled")
+    if any(n not in run for n in need):
+        return None
+    try:
+        ms, sd = run.prediction("test_mean")[ok], run.prediction("test_std")[ok]
+        mo = run.prediction("test_mean_original")[ok]
+        xs = np.concatenate([ms, np.asarray(run["y_test_scaled"], float)[ok]])
+        ys = np.concatenate([mo, np.asarray(run["y_test"], float)[ok]])
+        good = np.isfinite(xs) & np.isfinite(ys)
+        xs, ys = xs[good], ys[good]
+        if xs.size < 2 or not np.isfinite(sd).all():
+            return None
+        order = np.argsort(xs)
+        xs, ys = xs[order], ys[order]
+        slope, icpt = np.polyfit(xs, ys, 1)
+        if np.allclose(ys, slope * xs + icpt, rtol=1e-6, atol=1e-9 * max(1.0, float(np.abs(ys).max()))):
+            f = lambda v: slope * v + icpt  # noqa: E731  linear transform (standardize, min-max): exact
+        else:
+            f = lambda v: np.interp(v, xs, ys)  # noqa: E731  monotone transform: read off the pairs
+        lo, up = f(ms - 1.96 * sd), f(ms + 1.96 * sd)
+        return np.minimum(lo, up), np.maximum(lo, up)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def parity_chart(run: GPRun) -> Optional[dict]:
     """Predicted against true test values (original units) with ±2σ bars where y is standardized-like."""
     if hasattr(run, "runs") and hasattr(run, "folds"):
@@ -446,9 +477,17 @@ def parity_chart(run: GPRun) -> Optional[dict]:
     ok = np.isfinite(pred) & np.isfinite(y)
     if not ok.any():
         return None
+    bars = _interval_original(run, ok)
     lo, hi = float(min(y[ok].min(), pred[ok].min())), float(max(y[ok].max(), pred[ok].max()))
-    opt = _base("Test set: predicted against true", "true y", "predicted y", sub="selected model, original units")
-    opt["series"] = [
+    if bars is not None:
+        lo, hi = min(lo, float(np.nanmin(bars[0]))), max(hi, float(np.nanmax(bars[1])))
+    opt = _base("Test set: predicted against true", "true y", "predicted y",
+                sub="selected model, original units" + (", bars = 95% interval" if bars is not None else ""))
+    opt["series"] = ([] if bars is None else [
+        {"type": "line", "showSymbol": False, "connectNulls": False, "silent": True, "tooltip": {"show": False},
+         "lineStyle": {"color": OTHER, "opacity": 0.35, "width": 1},
+         "data": [pt for a, l, u in zip(y[ok], bars[0], bars[1]) for pt in ([_f(a), _f(l)], [_f(a), _f(u)],
+                                                                             [_f(a), "-"])]}]) + [
         {"type": "scatter", "symbolSize": dot_style(int(ok.sum()))[0],
          "data": [[_f(a), _f(b)] for a, b in zip(y[ok], pred[ok])],
          "itemStyle": {"color": OTHER, "opacity": dot_style(int(ok.sum()))[1]}},
