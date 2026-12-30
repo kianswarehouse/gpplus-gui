@@ -220,9 +220,20 @@ Inits, priors & constraints. Your own kernel classes are planned (today: edit th
 """,
     },
     "projects": {
-        "title": "3. Projects: save, Save as, open",
+        "title": "3. Projects and experiments: save, open, switch",
         "text": """
-* A **project** (`.gpplus.json`) keeps the data file's path and every setting of the builder.
+* An **experiment** (`.gpexp`) is the easiest way to keep a problem: one file with the data setup, the GP model,
+  the trainer settings, **a copy of the data** and **the trained model** with its whole training history (every
+  fold's run after a multi-fold run). Opening one shows its results in the Training view **without retraining**.
+  * Save one with **Save > Save experiment...** (name and optional notes). It goes to the project folder's
+    `experiments` subfolder; saving again under the same name replaces it.
+  * **Experiments** (header) lists them with their model, data and test scores. **Open**, **rename**,
+    **duplicate** (to try a variation) or **delete** (moved to `experiments/.trash`, so you can get it back).
+    **Import...** copies an experiment someone sent you into the folder.
+  * The file is a plain zip: `experiment.json` (all settings), `data.csv` and `runs/*.gprun`, so it can be read
+    without the GUI (`gpplus_gui.experiment.read_info` / `unpack`).
+* A **project** (`.gpplus.json`) is lighter: it keeps the data file's path (not a copy) and every setting of the
+  builder, but no trained model.
 * **Save** writes it to its file (the first time it asks for a folder and a name). The arrow next to Save gives
   **Save as...**: pick a folder and a new name.
 * **Open** lists the projects in the project folder and recent ones, or Browse... to any `.gpplus.json`.

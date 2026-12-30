@@ -32,6 +32,7 @@ KINDS: dict[str, tuple[str, tuple[str, ...]]] = {
     "project": ("GP+ GUI project", (".gpplus.json",)),
     "data": ("Data file", (".csv", ".txt", ".tsv", ".xlsx", ".xls", ".npy", ".npz")),
     "run": ("Run file", (".gprun",)),
+    "experiment": ("Experiment", (".gpexp",)),
     "study": ("Study", (".study.json",)),
     "study_data": ("Data or project", (".csv", ".txt", ".tsv", ".xlsx", ".xls", ".gpplus.json")),
     "folder": ("Folder", ()),
