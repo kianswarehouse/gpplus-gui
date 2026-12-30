@@ -13,3 +13,17 @@ def test_grid_and_baselines():
     assert m.spec["train"]["num_inits"] == 4 and m.spec["train"]["objective"] == "mle"
     assert [b.model for b in C.baselines(["mean", "nope"])] == ["mean"]
     assert [m.name for m in C.grid(s.kernel, s.hyper, s.train)] == ["base"]
+
+
+def test_mlp_baseline_fits_and_gives_std():
+    import numpy as np
+
+    from gpplus_gui.external_models import mlp_ensemble
+
+    rng = np.random.default_rng(0)
+    X = rng.uniform(-1, 1, (60, 2))
+    y = np.sin(2 * X[:, 0]) + X[:, 1] ** 2
+    m = mlp_ensemble(members=3, epochs=300).fit(X, y)
+    mean, std = m.predict(X)
+    assert mean.shape == (60,) and (std > 0).all()
+    assert np.sqrt(np.mean((mean - y) ** 2)) < 0.5 * np.std(y)

@@ -81,3 +81,11 @@ def test_light_recording_script_and_notes():
     spec.train.recording = "full"
     assert "TEST_CURVES = True" in codegen.generate_script(spec)
     assert "kflow" in trainlayout.DEFAULT_HIDDEN
+
+
+def test_summary_boxes_are_grouped():
+    from gpplus_gui.trainviz import box_group
+
+    assert box_group("Test RRMSE") == "Test scores" and box_group("95% interval coverage") == "Test scores"
+    assert box_group("Logging time (record + save)") == "Cost of recording" and box_group("Run file") == "Cost of recording"
+    assert box_group("Train time") == "Training" and box_group("Selected restart") == "Training"

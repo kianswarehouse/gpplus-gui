@@ -255,6 +255,7 @@ class TrainingMixin:
     def _apply_layout(self, kind: str) -> None:
         """Put the panel rows and the boxes / plots in the layout's order and show the ticked ones."""
         items = self.layout.ordered(kind, self._layout_keys(kind))
+        in_group: dict[str, int] = {}  # boxes sit in group rows: their index counts within the group
         for i, (key, on) in enumerate(items):
             row = self._lp_rows.get((kind, key))
             if row is not None:
@@ -265,9 +266,18 @@ class TrainingMixin:
                 down.set_enabled(i < len(items) - 1)
             item = self._lc_items.get((kind, key))
             if item is not None:
-                item.move(target_index=i)
+                if kind == "boxes":
+                    g = trainviz.box_group(key)
+                    item.move(target_index=in_group.get(g, 0))
+                    in_group[g] = in_group.get(g, 0) + 1
+                else:
+                    item.move(target_index=i)
                 item.set_visibility(on)
                 item.style("outline-color: transparent")
+
+    def _remember_box_group(self, open_: bool) -> None:
+        now = [x for x in self.prefs.open_steps.split(",") if x and x != "boxes.cost"] + (["boxes.cost"] if open_ else [])
+        self.prefs.update(open_steps=",".join(now))
 
     def _drag_start(self, kind: str, key: str) -> None:
         self._layout_drag = (kind, key)
@@ -362,15 +372,33 @@ class TrainingMixin:
         run = self.run
         if run is None:
             return
-        with ui.row().classes("w-full gap-2") as boxes_row:
-            for label, on in self.layout.ordered("boxes", list(self.boxes)):
-                card = ui.card().tight().classes("px-3 py-1 cursor-move").style("outline: 2px dashed transparent")
-                self._draggable(card, "boxes", label, "outline-color")
-                with card:
-                    ui.label(label).classes("text-xs text-grey-7")
-                    ui.label(self.boxes[label]).classes("text-sm font-medium")
-                card.set_visibility(on)
-                self._lc_items[("boxes", label)] = card
+        # Summary boxes in three groups (trainviz.box_group): test scores, training, and the recording's cost
+        # (folded by default). Order inside a group follows the layout; dragging works within a group.
+        ordered = self.layout.ordered("boxes", list(self.boxes))
+        with ui.column().classes("w-full gap-1") as boxes_row:
+            for group in trainviz.BOX_GROUPS:
+                items = [(lab, on) for lab, on in ordered if trainviz.box_group(lab) == group]
+                if not items:
+                    continue
+                cost = group == "Cost of recording"
+                holder = ui.expansion(group, value=bool(self.prefs.open_steps and "boxes.cost" in
+                                                        self.prefs.open_steps.split(","))) \
+                    .props("dense").classes("w-full text-xs text-grey-7") if cost else ui.column().classes("w-full gap-0")
+                if cost:
+                    holder.on_value_change(lambda e: self._remember_box_group(e.value))
+                with holder:
+                    if not cost:
+                        ui.label(group).classes("text-xs font-medium text-grey-7")
+                    with ui.row().classes("w-full gap-2"):
+                        for label, on in items:
+                            card = ui.card().tight().classes("px-3 py-1 cursor-move") \
+                                .style("outline: 2px dashed transparent")
+                            self._draggable(card, "boxes", label, "outline-color")
+                            with card:
+                                ui.label(label).classes("text-xs text-grey-7")
+                                ui.label(self.boxes[label]).classes("text-sm font-medium")
+                            card.set_visibility(on)
+                            self._lc_items[("boxes", label)] = card
         with ui.element("div").classes("gp-plot-grid" + (" gp-outlines" if self.prefs.plot_outlines else "")) as plots_grid:
             for key, on in self.layout.ordered("plots", list(self.charts)):
                 span = self.layout.span(key)

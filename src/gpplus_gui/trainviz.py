@@ -54,6 +54,21 @@ def _agreement(run: GPRun, tol: float = 1e-3) -> str:
     return f"{k} of {len(losses)}"
 
 
+BOX_GROUPS = ("Test scores", "Training", "Cost of recording")
+_COST_WORDS = ("logging", "recording", "logged", "run file", "kernel flow")
+_TEST_WORDS = ("test", "rrmse", "nis", "coverage", "z-score", "r²", "nlpd", "rmse", "ncrps")
+
+
+def box_group(label: str) -> str:
+    """Which group a summary box goes in (by its label, so fold summaries and old layouts sort too)."""
+    lab = label.lower()
+    if any(w in lab for w in _COST_WORDS):
+        return "Cost of recording"
+    if any(w in lab for w in _TEST_WORDS):
+        return "Test scores"
+    return "Training"
+
+
 def summary_rows(run: GPRun) -> list[tuple[str, str]]:
     """(label, value) pairs for the summary cards."""
     m = run.test_metrics

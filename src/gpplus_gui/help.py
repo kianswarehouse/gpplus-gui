@@ -178,10 +178,11 @@ def in_progress(key: str, dense: bool = False) -> None:
 
 PLANNED = {
     "comparison": (
-        "Still planned for comparison studies",
+        "Trained models and studies",
         "The guided setup (button above) makes the model grid from the Builder's setup: kernels x restarts x "
-        "optimizers x losses, plus baselines. Still planned: importing already-trained GP models (a saved GP+ model "
-        "or a scikit-learn GP) without refitting, and a neural-network baseline.",
+        "optimizers x losses, plus baselines (TabPFN, scikit-learn GP, random forest, a neural network, the mean). "
+        "Already-trained models are compared without refitting in Experiments > Compare in a table (a study refits "
+        "every model on its own splits, so a model trained on other rows would not be scored fairly there).",
     ),
 }
 

@@ -230,7 +230,7 @@ class StudyPage:
             ui.checkbox("Add the Builder's data as a dataset", value=pick["data"],
                         on_change=lambda e: (pick.update(data=bool(e.value)), update())).props("dense") \
                 .classes("text-sm mt-1").set_enabled(bool(spec.data.path and spec.output))
-            ui.label("Planned: imported, already-trained GP models (no refit) and a neural-network baseline.") \
+            ui.label("Already-trained models: compare them without refitting in Experiments > Compare in a table.") \
                 .classes("text-xs text-grey-6")
             update()
 

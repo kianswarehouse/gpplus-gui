@@ -6,7 +6,8 @@ named after what differs from the base ("matern 2.5 · 64 restarts"). ``baseline
 models (TabPFN, scikit-learn GP, random forest, mean). The Studies page then runs every model on every dataset
 with the same splits and scores.
 
-Planned: importing already-trained GP models (a saved GP+ model, a scikit-learn GP) without refitting.
+Already-trained models are compared without refitting in the table designer (Experiments > Compare in a table):
+a study refits every model on its own splits, so a model trained on other rows would not be scored fairly.
 """
 
 from __future__ import annotations

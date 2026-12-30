@@ -18,6 +18,7 @@ EXTERNAL_MODELS = {
     "sklearn_gp": ("gpplus_gui.external_models:sklearn_gp", "scikit-learn GP (Matern 2.5 + noise)", "scikit-learn"),
     "random_forest": ("gpplus_gui.external_models:random_forest", "Random forest (std over trees)", "scikit-learn"),
     "mean": ("gpplus_gui.external_models:mean_baseline", "Mean of the training y (baseline)", None),
+    "mlp": ("gpplus_gui.external_models:mlp_ensemble", "Neural network (5 small MLPs, std over them)", "torch"),
 }
 
 
@@ -113,3 +114,50 @@ class _Forest:
 
 def random_forest(**kwargs) -> _Forest:
     return _Forest(**kwargs)
+
+
+class _MLPEnsemble:
+    """A small neural-network baseline: ``members`` MLPs (2 hidden layers, tanh) trained with Adam on the scaled
+    data, each from its own seed. Mean = the members' average; std = sqrt(their variance + the training
+    residual variance), so it is not over-confident far from the data. Uses torch (already needed by GP+)."""
+
+    def __init__(self, members: int = 5, hidden: int = 64, epochs: int = 800, lr: float = 0.01,
+                 weight_decay: float = 1e-4, seed: int = 0):
+        self.members, self.hidden, self.epochs, self.lr, self.wd, self.seed = members, hidden, epochs, lr, \
+            weight_decay, seed
+
+    def fit(self, X, y):
+        import torch
+
+        X = torch.as_tensor(np.asarray(X, dtype=float), dtype=torch.float32)
+        y = torch.as_tensor(np.asarray(y, dtype=float).reshape(-1, 1), dtype=torch.float32)
+        self.nets = []
+        for k in range(self.members):
+            torch.manual_seed(self.seed + k)
+            net = torch.nn.Sequential(torch.nn.Linear(X.shape[1], self.hidden), torch.nn.Tanh(),
+                                      torch.nn.Linear(self.hidden, self.hidden), torch.nn.Tanh(),
+                                      torch.nn.Linear(self.hidden, 1))
+            opt = torch.optim.Adam(net.parameters(), lr=self.lr, weight_decay=self.wd)
+            for _ in range(self.epochs):
+                opt.zero_grad()
+                loss = torch.mean((net(X) - y) ** 2)
+                loss.backward()
+                opt.step()
+            self.nets.append(net.eval())
+        with torch.no_grad():
+            pred = torch.stack([n(X) for n in self.nets]).mean(0)
+        self.res_var_ = float(torch.mean((pred - y) ** 2))
+        return self
+
+    def predict(self, X):
+        import torch
+
+        X = torch.as_tensor(np.asarray(X, dtype=float), dtype=torch.float32)
+        with torch.no_grad():
+            P = torch.stack([n(X) for n in self.nets]).squeeze(-1).numpy().astype(float)
+        mean = P.mean(0)
+        return mean, np.sqrt(P.var(0) + self.res_var_)
+
+
+def mlp_ensemble(**kwargs) -> _MLPEnsemble:
+    return _MLPEnsemble(**kwargs)
