@@ -128,8 +128,6 @@ IN_PROGRESS = {
     "benchmarks": "The Benchmarks page is still being worked on: the job list, comparisons and output folders may change.",
     "data_priors": "Data-informed priors are not available yet.",
     "metric_rules": "Custom metric rules for the Results table are not available yet.",
-    "predict_new": "Predicting with a trained model on a new data file is not in the GUI yet: use the exported script "
-                   "(Code) for now.",
     "help_pictures": "This help is text only for now; pictures will follow.",
     "average_view": "With restart averaging on, the Training view still shows the restarts and the selected one; the "
                     "averaged scores are in the console and the study results.",
@@ -273,6 +271,10 @@ Inits, priors & constraints. Your own kernel classes are planned (today: edit th
     "runs": {
         "title": "4. Models and runs: save, export and import",
         "text": """
+* **Predict on new data**: Training view > **Predict** (or Ctrl+Shift+E). Pick a CSV / Excel file with the same
+  input columns; the trained model predicts each row (mean, std and 95% interval, in original units) with the
+  training preprocessing. If the file also has the output column, RRMSE and coverage are shown. **Export CSV**
+  saves the table in the project folder's `predictions` subfolder. New categorical levels are refused with a message.
 * Every run writes, in the project folder: the script, `<model>.gprun` (the trained model and every restart's
   history; with *Save training history* on) and `<model>_model.pth` (trained weights). With a newer GP+ it also
   writes `<model>_model.json` (the whole model, `gpplus.load_model`).

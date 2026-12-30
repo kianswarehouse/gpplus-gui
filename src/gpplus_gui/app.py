@@ -966,6 +966,8 @@ class MainPage:
         add("help.help", "Help & support", "Help", lambda: support.open_dialog(), "f1", hint="guide report bug")
         add("help.keys", "Keyboard shortcuts", "Help", sh.shortcuts_dialog, "ctrl+/")
         add("data.inspect", "Data inspector", "Data", self.data_inspector, "ctrl+i", hint="table rows columns")
+        add("run.predict", "Predict on a new data file...", "Run", self.predict_dialog, "ctrl+shift+e",
+            hint="new data csv excel predictions export")
         add("edit.undo", "Undo (builder settings)", "Edit", self.undo, "ctrl+z")
         add("edit.redo", "Redo (builder settings)", "Edit", self.redo, "ctrl+y")
         add("edit.redo2", "Redo (builder settings)", "Edit", self.redo, "ctrl+shift+z")
@@ -1128,6 +1130,82 @@ class MainPage:
         tabledialog.open_designer({f"{len(picked)} ticked experiments": lambda: tabledesign.experiment_rows(picked)},
                                   self.s.out_dir, self.s.spec.name, log=self.log,
                                   initial=tabledesign.TableDesign(columns=self.table_columns(), row_title="Experiment"))
+
+    def predict_dialog(self) -> None:
+        """Predict with the shown run on a new file: pick, check, preview, export CSV (predictnew.py)."""
+        from . import predictnew
+
+        run = self.run if self.run is not None else (GPRun(self.s.run_path) if self.s.run_path else None)
+        if run is None or isinstance(run, multirun.MultiRun):
+            ui.notify("Show one trained run first (train, open a run or an experiment; for several folds, pick one "
+                      "fold).", type="warning")
+            return
+        if self.s.df is None:
+            ui.notify("Load the run's data in the Builder first.", type="warning")
+            return
+        state = {"pred": None}
+        with ui.dialog() as dialog, ui.card().style("width: min(80rem, 96vw); max-width: 96vw; max-height: 92vh"):
+            with ui.row().classes("w-full items-center"):
+                ui.icon("online_prediction", size="22px").classes("text-primary")
+                ui.label(f"Predict with {Path(run.path).name}").classes("text-base font-medium")
+                ui.space()
+                ui.button(icon="close", on_click=dialog.close).props("flat dense round")
+            need = self.s.spec.continuous + self.s.spec.categorical + self.s.spec.sources
+            ui.label(f"The file needs the input columns {', '.join(need)} (any order; other columns are ignored). If "
+                     f"it also has {self.s.spec.output!r}, the test scores are shown too. The same preprocessing as "
+                     "for training is applied; predictions are in original units.").classes("text-xs text-grey-7")
+            with ui.row().classes("w-full items-center no-wrap gap-2"):
+                path = ui.input("New data file (CSV / Excel)").props("dense").classes("grow")
+                ui.button(icon="folder_open", on_click=filepicker.browse_into(path, "open", "data")) \
+                    .props("flat dense round").tooltip("Pick the file")
+                ui.button("Predict", icon="play_arrow", on_click=lambda: go()).props("unelevated dense no-caps")
+            msg = ui.label().classes("text-sm")
+            box = ui.column().classes("w-full gap-1")
+
+            def go():
+                try:
+                    from .data import load_table
+
+                    new = load_table(path.value.strip().strip('"'))
+                    pred = predictnew.predict_file(new, run, self.s.spec, self.s.design(), self.s.prepared())
+                except Exception as exc:  # noqa: BLE001
+                    msg.text, state["pred"] = f"Could not predict: {exc}", None
+                    msg.classes(replace="text-sm text-negative")
+                    box.clear()
+                    return
+                state["pred"] = pred
+                sc = pred.scores
+                msg.text = (f"{len(pred.table)} predictions" + (f" ({pred.n_dropped} rows with missing inputs left "
+                                                                f"out)" if pred.n_dropped else "")
+                            + (f". With the file's {self.s.spec.output}: RRMSE {sc['rrmse']:.4g}, 95% coverage "
+                               f"{sc['coverage95']:.0%}" if sc.get("rrmse") is not None else ""))
+                msg.classes(replace="text-sm text-positive")
+                box.clear()
+                with box:
+                    df = pred.table.head(500)
+                    cols = [{"name": c, "label": c, "field": c, "sortable": True, "align": "right"} for c in df.columns]
+                    rows = [{c: (round(float(v), 6) if isinstance(v, (float, np.floating)) else v)
+                             for c, v in zip(df.columns, r)} | {"_i": i} for i, r in enumerate(df.itertuples(index=False))]
+                    ui.table(columns=cols, rows=rows, row_key="_i", pagination={"rowsPerPage": 25}) \
+                        .props("dense flat").classes("w-full text-xs")
+                    with ui.row().classes("items-center gap-2"):
+                        ui.button("Export CSV", icon="file_download", on_click=export).props("flat dense no-caps")
+                        if len(pred.table) > 500:
+                            ui.label(f"Showing the first 500 of {len(pred.table)} rows; the CSV has them all.") \
+                                .classes("text-xs text-grey-7")
+
+            def export():
+                pred = state["pred"]
+                if pred is None:
+                    return
+                folder = Path(self.s.out_dir) / "predictions"
+                folder.mkdir(parents=True, exist_ok=True)
+                stem = Path(path.value.strip().strip('"')).stem
+                target = folder / f"{self.s.spec.name}_on_{stem}.csv"
+                pred.table.to_csv(target, index=False)
+                self.log(f"Saved predictions {target}")
+                ui.notify(f"Saved {target}", type="positive")
+        dialog.open()
 
     def data_inspector(self) -> None:
         """The loaded table: sortable, filterable, with each column's type and range (a variable explorer)."""
@@ -4253,6 +4331,10 @@ class MainPage:
             ui.space()
             self._columns_picker()
             self._master_style_menu()
+            ui.button("Predict", icon="online_prediction", on_click=self.predict_dialog) \
+                .props("flat dense no-caps size=sm color=grey-8") \
+                .tooltip("Predict with this trained model on a new CSV / Excel file (same input columns); export the "
+                         "predictions with their 95% intervals")
             ui.button("Table", icon="table_chart", on_click=lambda: self.open_table_designer()) \
                 .props("flat dense no-caps size=sm color=grey-8") \
                 .tooltip("Table designer: this run, its folds or your experiments as a table; pick the metric "
