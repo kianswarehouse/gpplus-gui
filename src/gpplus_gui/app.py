@@ -28,6 +28,7 @@ from . import (adapter, benchmark, experiment, chartzoom, filepicker, dataviews,
                synthetic, trainlayout, trainviz, warmup)
 from .uiprefs import CHOICES, CODE_WIDTHS, CONSOLE_BAR, TEXT_SIZES, UiPrefs
 from . import help as H
+from . import shell
 from . import capabilities as caps
 from . import kflow
 from . import support
@@ -450,7 +451,9 @@ class MainPage:
         self._prefs_dirty = False
         p = self.prefs
         ui.add_head_html(DARK_CSS)
+        ui.add_head_html(shell.STATUS_CSS)
         self.dark = ui.dark_mode(bool(p.dark))
+        self.shell = shell.Shell()
         if p.density == "compact":
             ui.add_head_html(COMPACT_CSS)
         if p.text_size != 100:
@@ -512,6 +515,7 @@ class MainPage:
             ui.button(icon="settings", on_click=self.settings_dialog).props("flat round color=white") \
                 .tooltip("Settings: GPplus verbosity, benchmark repository")
 
+        self.build_shell()
         # Wide windows show the script beside the builder; below 1600 px it slides over the views instead of
         # squeezing everything (click outside it to close).
         with ui.right_drawer(value=False).props(f"width={CODE_WIDTHS[self.prefs.code_width]} bordered "
@@ -526,7 +530,7 @@ class MainPage:
             with ui.splitter(value=self.prefs.builder_width, limits=(320, 1100),
                              on_change=lambda e: self._remember(builder_width=int(e.value))) \
                     .props("unit=px").classes("w-full") \
-                    .style("height: calc(100vh - var(--gp-top) - var(--gp-bar))") as split:
+                    .style("height: calc(100vh - var(--gp-top) - var(--gp-bar) - var(--gp-foot, 0px))") as split:
                 with split.before:
                     with ui.scroll_area().classes("w-full h-full"):
                         self.build_builder()
@@ -925,6 +929,117 @@ class MainPage:
             self.bench.plan_panel.refresh()
 
     # ------------------------------------------------------------------ mode and settings
+    # ------------------------------------------------------------------ shell: commands, shortcuts, status bar
+    def build_shell(self) -> None:
+        """Register every command (palette + shortcuts) and draw the status bar (shell.py)."""
+        sh, add = self.shell, self.shell.add
+        add("palette", "Command palette", "View", sh.palette, "ctrl+k", global_=True, hint="search commands")
+        add("palette2", "Command palette", "View", sh.palette, "ctrl+shift+p", global_=True)
+        add("file.new", "New session", "File", self.confirm_new_session, "ctrl+alt+n")
+        add("file.open", "Open project...", "File", self.open_project_dialog, "ctrl+o", global_=True)
+        add("file.save", "Save project", "File", self.save_project, "ctrl+s", global_=True)
+        add("file.saveas", "Save project as...", "File", self.save_project_as, "ctrl+shift+s", global_=True)
+        add("exp.save", "Save experiment...", "Experiments", self.save_experiment_dialog, "ctrl+alt+s",
+            hint="setup data trained model gpexp")
+        add("exp.manager", "Open the experiments manager", "Experiments", self.experiments_dialog, "ctrl+e",
+            hint="open rename duplicate delete import")
+        add("exp.table", "Table designer...", "Results", lambda: self.open_table_designer(), "ctrl+t",
+            hint="latex csv markdown columns")
+        add("run.run", "Run (train the model)", "Run", self.run_script, "ctrl+enter", global_=True)
+        add("run.stop", "Stop the running script", "Run", self.stop_script, "ctrl+shift+x")
+        add("view.builder", "Builder", "Go to", lambda: self.mode.set_value("builder"), "alt+1")
+        add("view.study", "Studies", "Go to", lambda: self.mode.set_value("study"), "alt+2")
+        add("view.bench", "Benchmarks", "Go to", lambda: self.mode.set_value("bench"), "alt+3")
+        for i, (view, (label, _icon)) in enumerate([(v, d) for sec in SECTIONS.values() for v, d in sec["views"].items()]):
+            add(f"view.{view}", f"{label} view", "Go to",
+                lambda v=view: (self.mode.set_value("builder"), self.show_view(v)), f"ctrl+{i + 1}")
+        add("view.code", "Show or hide the script", "View", lambda: self.code_drawer.toggle(), "ctrl+j")
+        add("view.dark", "Night mode on / off", "View", self.toggle_dark, "ctrl+alt+d", hint="dark theme light")
+        add("view.settings", "Settings", "View", self.settings_dialog, "ctrl+,", hint="preferences options")
+        add("help.help", "Help & support", "Help", lambda: support.open_dialog(), "f1", hint="guide report bug")
+        add("help.keys", "Keyboard shortcuts", "Help", sh.shortcuts_dialog, "ctrl+/")
+        add("data.inspect", "Data inspector", "Data", self.data_inspector, "ctrl+i", hint="table rows columns")
+        sh.install_keys()
+        sh.status_bar([("file", "description", "The project or experiment file this session was opened from / "
+                                               "saved to"),
+                       ("data", "table_view", "Loaded data"),
+                       ("model", "hub", "Kernel"),
+                       ("_space", "radio_button_unchecked", "Last run / running"),
+                       ("rec", "speed", "Recording (Trainer setup)"),
+                       ("gp", "memory", "GP+ in use (Help > About for details)")])
+        try:
+            from . import runenv
+
+            sw = runenv.software()
+            gp = f"GP+ {sw.get('gpplus') or '?'}" + (f" · {sw['gpplus_git_branch']}" if sw.get("gpplus_git_branch") else "")
+        except Exception:  # noqa: BLE001
+            gp = "GP+"
+        sh.set_status("gp", gp)
+        self.update_status()
+        ui.timer(1.0, self.update_status)
+
+    def update_status(self) -> None:
+        """Refresh the status bar texts (cheap: plain attributes and the bar's own labels)."""
+        sh, s = self.shell, self.s
+        f = getattr(s, "experiment_file", None) or s.project_file
+        sh.set_status("file", Path(f).name if f else "unsaved session")
+        if s.df is not None:
+            sh.set_status("data", f"{s.df.shape[0]} rows × {s.df.shape[1]} columns")
+        else:
+            sh.set_status("data", "no data")
+        try:
+            from .summary import kernel_text
+
+            sh.set_status("model", kernel_text(s.spec))
+        except Exception:  # noqa: BLE001
+            sh.set_status("model", "-")
+        sh.set_status("_space", getattr(getattr(self, "bar_status", None), "text", "") or "ready")
+        sh.set_status("rec", f"Recording: {RECORDINGS.get(s.spec.train.recording, '?')}")
+
+    def data_inspector(self) -> None:
+        """The loaded table: sortable, filterable, with each column's type and range (a variable explorer)."""
+        df = self.s.df
+        if df is None:
+            ui.notify("Load data first (1. Data > Load).", type="warning")
+            return
+        roles = {v.name: v.role for v in self.s.spec.variables}
+        with ui.dialog() as dialog, ui.card().style("width: min(90rem, 96vw); max-width: 96vw; max-height: 92vh"):
+            with ui.row().classes("w-full items-center"):
+                ui.icon("table_view", size="22px").classes("text-primary")
+                ui.label(f"Data inspector: {df.shape[0]} rows × {df.shape[1]} columns").classes("text-base font-medium")
+                ui.space()
+                ui.button(icon="close", on_click=dialog.close).props("flat dense round")
+            info = []
+            for c in df.columns:
+                col = df[c]
+                num = col.dtype.kind in "fiub"
+                info.append({"column": str(c), "role": ROLE_LABELS.get(roles.get(str(c), ""), roles.get(str(c), "-")),
+                             "type": str(col.dtype), "missing": int(col.isna().sum()), "unique": int(col.nunique()),
+                             "min": f"{col.min():.4g}" if num and col.notna().any() else "",
+                             "max": f"{col.max():.4g}" if num and col.notna().any() else "",
+                             "mean": f"{col.mean():.4g}" if num and col.notna().any() else ""})
+            with ui.tabs().props("dense no-caps align=left").classes("w-full") as tabs:
+                t_rows = ui.tab("Rows")
+                t_cols = ui.tab("Columns")
+            with ui.tab_panels(tabs, value=t_rows).classes("w-full"):
+                with ui.tab_panel(t_rows).classes("p-0"):
+                    cols = [{"name": "#", "label": "#", "field": "#", "sortable": True, "align": "right"}] + \
+                        [{"name": str(c), "label": str(c), "field": str(c), "sortable": True,
+                          "align": "right" if df[c].dtype.kind in "fiub" else "left"} for c in df.columns]
+                    rows = [{"#": i, **{str(c): (round(float(v), 6) if isinstance(v, float) else v)
+                                        for c, v in zip(df.columns, r)}}
+                            for i, r in enumerate(df.itertuples(index=False))]
+                    t = ui.table(columns=cols, rows=rows, row_key="#", pagination={"rowsPerPage": 50}) \
+                        .props("dense flat virtual-scroll").classes("w-full text-xs").style("max-height: 62vh")
+                    ui.input(placeholder="Filter rows (any column contains...)").props("dense clearable") \
+                        .classes("w-72").bind_value(t, "filter")
+                with ui.tab_panel(t_cols).classes("p-0"):
+                    keys = ["column", "role", "type", "missing", "unique", "min", "max", "mean"]
+                    ui.table(columns=[{"name": k, "label": k.capitalize(), "field": k, "sortable": True,
+                                       "align": "left" if k in ("column", "role", "type") else "right"} for k in keys],
+                             rows=info, row_key="column").props("dense flat").classes("w-full text-xs")
+        dialog.open()
+
     def on_mode(self, e) -> None:
         bench = e.value != "builder"
         self.builder_area.set_visibility(not bench)
@@ -946,8 +1061,8 @@ class MainPage:
         """A dismissible early-development notice; dismissing it hides it until the next GUI version."""
         from . import __version__
 
-        if self.prefs.dismissed_notice == __version__:
-            return
+        if self.prefs.dismissed_notice == __version__ or getattr(self, "shell", None) is not None:
+            return  # the status bar carries the notice (and its Report / ask button) when the shell is on
         with ui.row().classes("w-full items-center no-wrap gap-2 px-3 py-1 gp-notice") \
                 .style("background:#eef4ff;border-bottom:1px solid #c7d7f5") as bar:
             ui.icon("science", color="primary")

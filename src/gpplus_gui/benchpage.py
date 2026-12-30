@@ -56,7 +56,7 @@ class BenchmarkPage:
 
     # ------------------------------------------------------------------ layout
     def build(self) -> None:
-        with ui.splitter(value=34, limits=(24, 60)).classes("w-full").style("height: calc(100vh - var(--gp-top))") as split:
+        with ui.splitter(value=34, limits=(24, 60)).classes("w-full").style("height: calc(100vh - var(--gp-top) - var(--gp-foot, 0px))") as split:
             with split.before:
                 with ui.scroll_area().classes("w-full h-full"):
                     with ui.column().classes("w-full p-3 gap-2"):
@@ -76,7 +76,7 @@ class BenchmarkPage:
                             self.results_panel()
                         with ui.tab_panel("console").classes("p-2 h-full"):
                             self.console = ui.log(max_lines=6000).classes("w-full text-xs gp-soft") \
-                                .style("height: calc(100vh - var(--gp-top) - 60px)")
+                                .style("height: calc(100vh - var(--gp-top) - var(--gp-foot, 0px) - 60px)")
         ui.timer(0.5, self.tick)
 
     # ------------------------------------------------------------------ plan
