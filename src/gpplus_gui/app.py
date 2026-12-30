@@ -2898,6 +2898,82 @@ class MainPage:
                                 lambda e, h=h, lbl=lbl: self.on_hyper(h, e.args, lbl),
                                 throttle=0.1)
                 ui.button("Reset", icon="restart_alt", on_click=self.reset_cov).props("flat dense")
+        self.matrix_flow_panel(hypers, prep)
+
+    def matrix_flow_panel(self, hypers, prep) -> None:
+        """The GP as matrices (matrixflow.py): building the model and one prediction, with the slider values."""
+        self._mf = {"hypers": hypers, "y": np.asarray(prep.y_train, dtype=float).reshape(-1),
+                    "X_test": np.asarray(prep.X_test, dtype=float) if prep.X_test is not None and len(prep.X_test)
+                    else np.asarray(prep.X_train, dtype=float)}
+        with ui.expansion("The GP as matrices: from X to y, and one prediction", icon="grid_view",
+                          value="cov.matrix_flow" in set(self.prefs.open_steps.split(","))) \
+                .props("dense").classes("w-full gp-substep mt-2") as exp:
+            exp.on_value_change(lambda e: self._remember_open("matrix_flow", e.value))
+            ui.label("Each block is a matrix with its real size under it (big ones are drawn shrunk). The values are "
+                     "your data after preprocessing and the slider values above, so moving a slider changes K, the "
+                     "draw of f and the prediction. Colours: light = small, dark = large (ε: red below 0, blue "
+                     "above). Multi-output models and the trained values come later.").classes("text-xs text-grey-7")
+            with ui.row().classes("items-center gap-4"):
+                ui.label("Noise σ²ₙ (log10)").classes("text-xs")
+                ui.slider(min=-6, max=1, step=0.1, value=self._mf.get("noise", -2.0)).props("dense label") \
+                    .classes("w-48").on("update:model-value", lambda e: self._set_mf("noise", float(e.args)),
+                                         throttle=0.15)
+                n_test = len(self._mf["X_test"])
+                ui.label(f"Test input x* (row of the {'test' if prep.X_test is not None and len(prep.X_test) else 'training'} set)") \
+                    .classes("text-xs")
+                ui.slider(min=0, max=max(n_test - 1, 0), step=1, value=0).props("dense label").classes("w-48") \
+                    .on("update:model-value", lambda e: self._set_mf("row", int(e.args)), throttle=0.15)
+            ui.label("1. Building the model").classes("text-xs font-medium mt-1")
+            self.mf_build = ui.html().classes("w-full").style("overflow-x: auto")
+            ui.label("2. One prediction: ŷ = c + k* (K + σ²ₙI)⁻¹ (y − c),  σ*² = k(x*, x*) − k* (K + σ²ₙI)⁻¹ k*ᵀ") \
+                .classes("text-xs font-medium mt-1")
+            self.mf_pred = ui.html().classes("w-full").style("overflow-x: auto")
+        self._mf.setdefault("noise", -2.0)
+        self._mf.setdefault("row", 0)
+        self._update_matrix_flow()
+
+    def _remember_open(self, key: str, value: bool) -> None:
+        now = [x for x in self.prefs.open_steps.split(",") if x and x != f"cov.{key}"] + ([f"cov.{key}"] if value else [])
+        self.prefs.update(open_steps=",".join(now))
+
+    def _set_mf(self, key: str, value) -> None:
+        self._mf[key] = value
+        self._update_matrix_flow()
+
+    def _update_matrix_flow(self) -> None:
+        from . import matrixflow
+
+        mf = getattr(self, "_mf", None)
+        if not mf or getattr(self, "mf_build", None) is None or self.cov_kernel is None:
+            return
+        try:
+            X = np.asarray(self.cov_points, dtype=float)
+            y = mf["y"]
+            Xtr = np.asarray(self.s.prepared().X_train, dtype=float)
+            if len(X) != len(Xtr):  # the heat map thins big data; the matrices use the same rows
+                idx = np.linspace(0, len(Xtr) - 1, len(X)).astype(int)
+                y = y[idx]
+            K = adapter.covariance(self.cov_kernel, X)
+            noise = 10.0 ** float(mf["noise"])
+            c = float(np.mean(y)) if len(y) else 0.0
+            self.mf_build.content = matrixflow.build_svg(X, adapter.hyperparameters(self.cov_kernel, self.s.spec),
+                                                         K, noise, c)
+            row = min(int(mf["row"]), len(mf["X_test"]) - 1)
+            xs = mf["X_test"][row]
+            Xp = Xtr if len(Xtr) <= 800 else Xtr[np.linspace(0, len(Xtr) - 1, 800).astype(int)]
+            yp = mf["y"] if len(Xtr) <= 800 else mf["y"][np.linspace(0, len(Xtr) - 1, 800).astype(int)]
+
+            def kfn(A, B):
+                import torch
+
+                with torch.no_grad():
+                    return self.cov_kernel(torch.as_tensor(A, dtype=adapter.DTYPE),
+                                           torch.as_tensor(B, dtype=adapter.DTYPE)).to_dense().cpu().numpy()
+            svg, _, _ = matrixflow.predict_svg(Xp, yp, xs, kfn, noise, float(np.mean(yp)))
+            self.mf_pred.content = svg
+        except Exception as exc:  # noqa: BLE001
+            self.mf_build.content = f"<span class='text-negative text-xs'>Cannot draw the matrices: " \
+                                    f"{html.escape(str(exc))}</span>"
 
     def _show_psd(self) -> None:
         """Say whether K is a valid covariance matrix (no negative eigenvalues)."""
@@ -2946,6 +3022,7 @@ class MainPage:
             self.heatmap.options["visualMap"] = opts["visualMap"]
             self.heatmap.update()
             self._show_psd()
+            self._update_matrix_flow()
         except Exception as exc:  # noqa: BLE001
             self.fail("Could not update the kernel", exc)
 

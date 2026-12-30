@@ -1,0 +1,37 @@
+import numpy as np
+
+from gpplus_gui import matrixflow as MF
+
+
+def _rbf(A, B, ls=0.5, s2=2.0):
+    d = ((A[:, None, :] - B[None, :, :]) ** 2).sum(-1)
+    return s2 * np.exp(-0.5 * d / ls ** 2)
+
+
+def test_prediction_matches_the_gp_formulas():
+    rng = np.random.default_rng(0)
+    X = rng.uniform(-1, 1, (30, 3))
+    y = np.sin(X).sum(1)
+    xs = rng.uniform(-1, 1, 3)
+    noise, c = 1e-2, float(y.mean())
+    svg, y_hat, var = MF.predict_svg(X, y, xs, _rbf, noise, c)
+    Kn = _rbf(X, X) + noise * np.eye(30)
+    ks = _rbf(xs[None], X)
+    assert np.isclose(y_hat, c + (ks @ np.linalg.solve(Kn, y - c)).item())
+    assert np.isclose(var, _rbf(xs[None], xs[None]).item() - (ks @ np.linalg.solve(Kn, ks.T)).item())
+    assert "1 × 30" in svg and "1 × 3" in svg and svg.startswith("<svg")
+
+
+def test_build_picture_labels_real_sizes_and_shrinks_big_matrices():
+    from types import SimpleNamespace as H
+
+    rng = np.random.default_rng(1)
+    X = rng.normal(size=(120, 5))
+    K = _rbf(X, X, ls=2.0)
+    hypers = [H(param="base_kernel.raw_lengthscale", index=i, label=f"ω {i}", value=0.1 * i) for i in range(5)] + \
+             [H(param="raw_outputscale", index=0, label="Output scale (log10)", value=0.0)]
+    svg = MF.build_svg(X, hypers, K, 1e-2, 0.0)
+    for size in ("120 × 5", "120 × 120", "120 × 1", "1 × 5", "1 × 1"):
+        assert size in svg
+    assert MF._shrink(K).shape == (MF.MAX_CELLS, MF.MAX_CELLS)
+    assert [b.name for b in MF.hyper_blocks(hypers)] == ["ω", "σ²"]
