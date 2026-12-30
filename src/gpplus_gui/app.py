@@ -2898,13 +2898,58 @@ class MainPage:
                                 lambda e, h=h, lbl=lbl: self.on_hyper(h, e.args, lbl),
                                 throttle=0.1)
                 ui.button("Reset", icon="restart_alt", on_click=self.reset_cov).props("flat dense")
+                trained = self._trained_values()
+                ui.button("Use the trained values", icon="model_training", on_click=self.use_trained_values) \
+                    .props("flat dense no-caps").set_enabled(bool(trained))
+                ui.label("from the run shown in the Training view" if trained else
+                         "(train, or open a run, to use its values)").classes("text-xs text-grey-7")
         self.matrix_flow_panel(hypers, prep)
+
+    def _trained_values(self) -> dict:
+        """The shown run's selected restart as {(param, index): value} in the units the sliders use (log10 ...)."""
+        run = getattr(self, "run", None)
+        try:
+            if run is None and self.s.run_path and Path(self.s.run_path).exists():
+                run = GPRun(self.s.run_path)  # the run the Training view will show
+            if run is None or run.selected is None or isinstance(run, multirun.MultiRun):
+                return {}
+            theta = np.asarray(run["theta_final"])[run.selected]
+            return {(h["param"], int(h.get("index", 0))): float(v) for h, v in zip(run.manifest.get("hypers", []), theta)
+                    if np.isfinite(v)}
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def use_trained_values(self) -> None:
+        """Put the trained hyperparameters (and noise and mean) into the covariance view and the matrices."""
+        vals = self._trained_values()
+        if not vals or self.cov_kernel is None:
+            return
+        done = 0
+        for h in adapter.hyperparameters(self.cov_kernel, self.s.spec):
+            v = vals.get((f"covar_module.{h.param}", h.index))
+            if v is not None:
+                adapter.set_hyperparameter(self.cov_kernel, h.param, h.index, v)
+                done += 1
+        extra = {}
+        for (param, _i), v in vals.items():
+            if param.endswith("raw_noise"):
+                # GP+'s log10 likelihood reports log10 of the noise; gpytorch's own reports the variance itself
+                extra["noise"] = v if self.s.spec.kernel.likelihood != "gaussian" else float(np.log10(max(v, 1e-12)))
+            elif param.endswith("raw_constant"):
+                extra["c"] = v
+        self._mf_trained = extra
+        self.log(f"Covariance view: {done} trained kernel values from {Path(self.s.run_path).name}"
+                 + (", noise and mean too" if extra else ""))
+        if not done:
+            ui.notify("The shown run's kernel does not match the Builder's kernel any more.", type="warning")
+        self.cov_view.refresh()
 
     def matrix_flow_panel(self, hypers, prep) -> None:
         """The GP as matrices (matrixflow.py): building the model and one prediction, with the slider values."""
         self._mf = {"hypers": hypers, "y": np.asarray(prep.y_train, dtype=float).reshape(-1),
                     "X_test": np.asarray(prep.X_test, dtype=float) if prep.X_test is not None and len(prep.X_test)
                     else np.asarray(prep.X_train, dtype=float)}
+        self._mf.update(getattr(self, "_mf_trained", None) or {})  # noise and mean of the shown run, if asked
         with ui.expansion("The GP as matrices: from X to y, and one prediction", icon="grid_view",
                           value="cov.matrix_flow" in set(self.prefs.open_steps.split(","))) \
                 .props("dense").classes("w-full gp-substep mt-2") as exp:
@@ -2915,7 +2960,7 @@ class MainPage:
                      "above). Multi-output models and the trained values come later.").classes("text-xs text-grey-7")
             with ui.row().classes("items-center gap-4"):
                 ui.label("Noise σ²ₙ (log10)").classes("text-xs")
-                ui.slider(min=-6, max=1, step=0.1, value=self._mf.get("noise", -2.0)).props("dense label") \
+                ui.slider(min=-8, max=1, step=0.1, value=round(float(self._mf.get("noise", -2.0)), 1)).props("dense label") \
                     .classes("w-48").on("update:model-value", lambda e: self._set_mf("noise", float(e.args)),
                                          throttle=0.15)
                 n_test = len(self._mf["X_test"])
@@ -2955,7 +3000,7 @@ class MainPage:
                 y = y[idx]
             K = adapter.covariance(self.cov_kernel, X)
             noise = 10.0 ** float(mf["noise"])
-            c = float(np.mean(y)) if len(y) else 0.0
+            c = float(mf["c"]) if "c" in mf else (float(np.mean(y)) if len(y) else 0.0)
             self.mf_build.content = matrixflow.build_svg(X, adapter.hyperparameters(self.cov_kernel, self.s.spec),
                                                          K, noise, c)
             row = min(int(mf["row"]), len(mf["X_test"]) - 1)
@@ -2969,7 +3014,7 @@ class MainPage:
                 with torch.no_grad():
                     return self.cov_kernel(torch.as_tensor(A, dtype=adapter.DTYPE),
                                            torch.as_tensor(B, dtype=adapter.DTYPE)).to_dense().cpu().numpy()
-            svg, _, _ = matrixflow.predict_svg(Xp, yp, xs, kfn, noise, float(np.mean(yp)))
+            svg, _, _ = matrixflow.predict_svg(Xp, yp, xs, kfn, noise, c if "c" in mf else float(np.mean(yp)))
             self.mf_pred.content = svg
         except Exception as exc:  # noqa: BLE001
             self.mf_build.content = f"<span class='text-negative text-xs'>Cannot draw the matrices: " \
@@ -3028,6 +3073,7 @@ class MainPage:
 
     def reset_cov(self) -> None:
         self.cov_kernel = None
+        self._mf_trained = None
         self.cov_view.refresh()
 
     @ui.refreshable

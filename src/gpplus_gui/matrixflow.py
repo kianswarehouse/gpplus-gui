@@ -10,7 +10,9 @@ Two pictures (SVG), built from the user's own data and the current (slider) hype
 
 This matches what GP+ computes for a single-output exact GP (gpytorch's ``ExactGP`` with a constant mean and a
 Gaussian likelihood): the training covariance is ``K + σ²ₙ I`` and the predictive mean / variance are the
-standard conditional Gaussian formulas. Big matrices are drawn shrunk (at most ``MAX_CELLS`` cells a side,
+standard conditional Gaussian formulas. With the trained values of a run (Covariance > Use the trained values)
+the picture reproduces GP+'s own test prediction: on wing, ŷ = 0.637 against GP+'s 0.6366, and σ*² + σ²ₙ =
+2.31e-5 against GP+'s predictive variance 2.31e-5 (scaled units). Big matrices are drawn shrunk (at most ``MAX_CELLS`` cells a side,
 averaging blocks); the labels always give the real sizes.
 """
 
@@ -212,5 +214,5 @@ def predict_svg(X: np.ndarray, y_train: np.ndarray, x_star: np.ndarray, kernel_f
     items = [Block("x*", 1, d, _shrink(x_star[None, :]), "a test input"),
              "→", Block("k* = k(x*, X)", 1, n, _shrink(k_star), "similarity to each training row"),
              "→", [Block("ŷ", 1, 1, np.array([[y_hat]]), f"{y_hat:.3g} (scaled y)"),
-                   Block("σ*²", 1, 1, np.array([[var]]), f"{var:.3g}")]]
+                   Block("σ*²", 1, 1, np.array([[var]]), f"{var:.3g} (f; a new y adds σ²ₙ)")]]
     return row_svg(items), y_hat, var
