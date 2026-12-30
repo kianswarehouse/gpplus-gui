@@ -74,6 +74,13 @@ read the same list.
 * **A comparison model for studies**: a factory in `external_models.py` (anything with `fit` / `predict`).
 * **A setting**: a field in `settings.Settings` (saved automatically) and a control in the settings dialog.
 
+## Start-up time
+
+The page modules do not import torch / GP+ at start-up: `pagecommon.adapter` is a lazy module (imported on first
+use), and the Kernel Flows texts the page shows live in `kfnotes.py` (not `kflow.py`, which needs gpytorch). Keep it
+that way: import torch, gpytorch or gpplus inside functions, or in modules the page does not import at start-up.
+`python -X importtime -c "import gpplus_gui.app"` shows what a change costs.
+
 ## Files the GUI keeps
 
 All in the settings folder (`paths.CONFIG_DIR`: `~/.gpplus_gui`, or `GPPLUS_GUI_HOME`): `settings.json`,
