@@ -140,6 +140,11 @@ class ShellMixin:
         except Exception:  # noqa: BLE001
             sh.set_status("model", "-")
         sh.set_status("_space", getattr(getattr(self, "bar_status", None), "text", "") or "ready")
+        try:  # remember the shown view for the next session
+            sec = self.section_tabs.value
+            s.view = self.view_tabs[sec].value if sec in self.view_tabs else s.view
+        except Exception:  # noqa: BLE001
+            pass
         sh.set_status("rec", f"Recording: {RECORDINGS.get(s.spec.train.recording, '?')}")
         n_err = sum(1 for _, kind, _ in NOTICES if kind == "error")
         sh.set_status("notices", f"{n_err} error{'s' if n_err != 1 else ''}" if n_err else "no errors")

@@ -578,6 +578,11 @@ class MainPage(ShellMixin, ToolsMixin, UpdatesMixin, BuilderMixin, HyperStepMixi
                 self.log(note)
             RESTORE_NOTES.clear()
         path = self.s.run_path
+        if path is None and self.s.view in VIEW_SECTION and self.s.view != "train":
+            try:
+                self.show_view(self.s.view)  # the view the last session showed
+            except Exception:  # noqa: BLE001
+                pass
         if path is None or self.run is not None:
             return
         try:

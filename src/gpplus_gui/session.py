@@ -93,6 +93,8 @@ class Session:
             "code_override": state.code_override,
             "project_dir": str(state.project_dir),
             "project_file": str(state.project_file) if getattr(state, "project_file", None) else None,
+            "experiment_file": str(state.experiment_file) if getattr(state, "experiment_file", None) else None,
+            "view": getattr(state, "view", None),  # the builder view shown last (data, cov, train, ...)
             "temp_data": state.temp_data,
             "has_data": state.df is not None,
             "run": run,
@@ -167,6 +169,9 @@ class Session:
         state.temp_data = bool(snap.get("temp_data", False))
         if project_dir and snap.get("project_dir"):
             state.project_dir = Path(snap["project_dir"])
+        ef = snap.get("experiment_file")
+        state.experiment_file = Path(ef) if ef and Path(ef).exists() else None
+        state.view = snap.get("view")
         pf = snap.get("project_file")
         state.project_file = Path(pf) if pf and Path(pf).exists() else None
         run = snap.get("run")

@@ -33,6 +33,7 @@ class AppState:
         self.recent_runs: list[dict] = []  # summary.run_record of the last runs, newest first (the Runs menu)
         self.project_file: Optional[Path] = None  # the .gpplus.json last opened or saved (Save writes here)
         self.experiment_file: Optional[Path] = None  # the .gpexp last opened or saved (Experiments)
+        self.view: Optional[str] = None  # the builder view shown last (restored with the session)
 
     # ---- change notification -------------------------------------------------
     def on_change(self, fn: Callable[[], None]) -> None:
