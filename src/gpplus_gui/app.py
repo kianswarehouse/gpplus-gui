@@ -97,6 +97,8 @@ STYLE = """<style>
 .q-btn{text-transform:none}
 .gp-header{height:var(--gp-top)}
 .gp-header .q-btn{font-size:13px}
+.gp-header .q-btn__content{flex-wrap:nowrap;white-space:nowrap}
+@media (max-width:1400px){.gp-header .q-btn .q-icon + .block{display:none}}
 .q-stepper__tab{padding:6px 14px}
 .q-stepper--vertical{padding:6px 0}
 .q-stepper--vertical .q-stepper__step-inner{padding:0 12px 10px 40px}
@@ -462,7 +464,9 @@ class MainPage:
             ui.add_head_html("<style>:root{--gp-bar:0px}</style>")
         p.console_open = p.console_starts_open()
         with ui.header().classes("items-center no-wrap gap-2 py-0 px-3 bg-slate-800 gp-header"):
-            ui.label("GP+ GUI").classes("text-base font-semibold")
+            ui.button(icon="view_sidebar", on_click=lambda: self.toggle_explorer()) \
+                .props("flat round dense color=white").tooltip("Experiment explorer (Ctrl+B)")
+            ui.label("GP+ GUI").classes("text-base font-semibold whitespace-nowrap")
             ui.badge("beta", color="orange").props("rounded").classes("mr-1") \
                 .tooltip("Beta: expect rough edges; please use (?) > Report / ask")
             self.mode = ui.toggle({"builder": "Builder", "study": "Studies (in progress)",
@@ -959,6 +963,9 @@ class MainPage:
         add("help.help", "Help & support", "Help", lambda: support.open_dialog(), "f1", hint="guide report bug")
         add("help.keys", "Keyboard shortcuts", "Help", sh.shortcuts_dialog, "ctrl+/")
         add("data.inspect", "Data inspector", "Data", self.data_inspector, "ctrl+i", hint="table rows columns")
+        add("view.explorer", "Experiment explorer (side panel)", "View", self.toggle_explorer, "ctrl+b",
+            hint="experiments sidebar list")
+        self.build_explorer()
         sh.install_keys()
         sh.status_bar([("file", "description", "The project or experiment file this session was opened from / "
                                                "saved to"),
@@ -995,6 +1002,93 @@ class MainPage:
             sh.set_status("model", "-")
         sh.set_status("_space", getattr(getattr(self, "bar_status", None), "text", "") or "ready")
         sh.set_status("rec", f"Recording: {RECORDINGS.get(s.spec.train.recording, '?')}")
+
+    # ------------------------------------------------------------------ experiment explorer (left side panel)
+    def build_explorer(self) -> None:
+        with ui.left_drawer(value=False, fixed=True, bordered=True).props("overlay width=360").style("align-items: stretch") \
+                .classes("p-2 gap-1") as self.explorer:
+            with ui.row().classes("w-full items-center no-wrap gap-1"):
+                ui.icon("science", size="20px").classes("text-primary")
+                ui.label("Experiments").classes("text-sm font-medium grow")
+                ui.button(icon="save", on_click=self.save_experiment_dialog).props("flat dense round size=sm") \
+                    .tooltip("Save the current setup, data and trained model as an experiment")
+                ui.button(icon="refresh", on_click=lambda: self.explorer_list.refresh()) \
+                    .props("flat dense round size=sm").tooltip("Refresh")
+                ui.button(icon="open_in_full", on_click=self.experiments_dialog).props("flat dense round size=sm") \
+                    .tooltip("The experiments manager (rename, import, filter)")
+                ui.button(icon="close", on_click=self.toggle_explorer).props("flat dense round size=sm")
+            self._explorer_pick: set[str] = set()
+            self.explorer_list()
+
+    def toggle_explorer(self) -> None:
+        self.explorer.toggle()
+        if self.explorer.value:
+            self.explorer_list.refresh()
+
+    @ui.refreshable
+    def explorer_list(self) -> None:
+        store = experiment.ExperimentStore(self.experiments_dir)
+        rows = store.rows()
+        ui.label(str(store.folder)).classes("text-xs text-grey-6 break-all")
+        if not rows:
+            ui.label("No experiments yet. Train a model, then save it here (the disk icon) or with Save > Save "
+                     "experiment.").classes("text-xs text-grey-7 p-1")
+            return
+        current = getattr(self.s, "experiment_file", None)
+        pick = self._explorer_pick
+        with ui.row().classes("w-full items-center gap-1"):
+            ui.button("Compare ticked", icon="table_chart", on_click=self.compare_picked) \
+                .props("flat dense no-caps size=sm").set_enabled(len(pick) >= 1)
+            ui.label(f"{len(pick)} ticked" if pick else "tick experiments to compare them").classes("text-xs text-grey-7")
+        for r in rows:
+            here = current is not None and Path(r["path"]).resolve() == Path(current).resolve()
+            m = r.get("metrics") or {}
+            score = f"RRMSE {m['rrmse']:.4g}" if isinstance(m.get("rrmse"), (int, float)) else \
+                ("trained" if r.get("trained") else "not trained")
+            with ui.row().classes("w-full items-center no-wrap gap-1 px-1 py-1 rounded gp-chip cursor-pointer"
+                                  + (" ring-2 ring-primary" if here else "")).style("max-width: none") \
+                    .on("dblclick", lambda p=r["path"]: self.open_experiment(p)) as row:
+                ui.checkbox(value=r["path"] in pick,
+                            on_change=lambda e, p=r["path"]: (pick.add(p) if e.value else pick.discard(p),
+                                                              self.explorer_list.refresh())) \
+                    .props("dense size=xs").on("dblclick.stop", lambda: None)
+                with ui.column().classes("gap-0 grow min-w-0"):
+                    ui.label(r["name"]).classes("text-sm font-medium truncate w-full")
+                    ui.label(f"{r.get('model', '')} · {score}").classes("text-xs text-grey-7 truncate w-full")
+                with ui.button(icon="more_vert").props("flat dense round size=sm"):
+                    with ui.menu():
+                        ui.menu_item("Open", on_click=lambda p=r["path"]: self.open_experiment(p))
+                        ui.menu_item("Draw over the shown run", on_click=lambda p=r["path"]: self.overlay_experiment(p)) \
+                            .set_enabled(bool(r.get("trained")))
+                        ui.menu_item("Duplicate", on_click=lambda p=r["path"]: (store.duplicate(p),
+                                                                                 self.explorer_list.refresh()))
+                        ui.menu_item("Delete (to .trash)", on_click=lambda p=r["path"]: (
+                            store.delete(p), pick.discard(p), self.explorer_list.refresh()))
+            row.tooltip(f"{r['name']}: {r.get('data', '')}. Double-click to open." + (f" Notes: {r['notes']}"
+                                                                                      if r.get("notes") else ""))
+
+    def overlay_experiment(self, path) -> None:
+        """Draw an experiment's run over the Training view's plots (the Runs menu's overlay)."""
+        try:
+            from .spec import ModelSpec
+
+            info = experiment.read_info(path)
+            shown = (info.get("runs") or {}).get("shown")
+            folder = experiment.unpack(path)
+            runs = [GPRun(folder / f) for f in ((info.get("runs") or {}).get("folds") or [shown]) if f]
+            rec = summary.run_record(runs, ModelSpec.from_dict(dict(info["spec"])), Path(path).stat().st_mtime)
+            rec["time"] = Path(path).name[: -len(experiment.SUFFIX)]  # the legend names the experiment
+            self.set_overlay(rec)
+        except Exception as exc:  # noqa: BLE001
+            self.fail("Could not draw that experiment", exc)
+
+    def compare_picked(self) -> None:
+        from . import tabledesign, tabledialog
+
+        picked = [p for p in experiment.ExperimentStore(self.experiments_dir).list() if str(p) in self._explorer_pick]
+        tabledialog.open_designer({f"{len(picked)} ticked experiments": lambda: tabledesign.experiment_rows(picked)},
+                                  self.s.out_dir, self.s.spec.name, log=self.log,
+                                  initial=tabledesign.TableDesign(columns=self.table_columns(), row_title="Experiment"))
 
     def data_inspector(self) -> None:
         """The loaded table: sortable, filterable, with each column's type and range (a variable explorer)."""
