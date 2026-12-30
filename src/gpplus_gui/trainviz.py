@@ -164,6 +164,16 @@ def fold_legend(opt: dict, run) -> dict:
     return opt
 
 
+PLOT_POINTS = 400  # per restart line: long histories are thinned for drawing (the .gprun keeps every point)
+
+
+def _thin(n: int, k: int = PLOT_POINTS) -> slice | np.ndarray:
+    """Indices to draw of a line with ``n`` points: all, or ``k`` evenly spaced ones plus the last."""
+    if n <= k:
+        return slice(None)
+    return np.unique(np.r_[np.linspace(0, n - 1, k).astype(int), n - 1])
+
+
 def loss_chart(run: GPRun) -> dict:
     """Training loss against iteration, one line per restart; the selected one in red."""
     finals = [_f(r.get("loss")) for r in run.restarts]
@@ -182,8 +192,9 @@ def loss_chart(run: GPRun) -> dict:
         sel = _is_sel(run, r)
         b = run.best_loss(r) if per_fold else best
         gap = np.maximum(loss.astype(float) - b, 1e-6)  # log axis: the selected run ends at 1e-6
+        keep = _thin(len(it))
         series.append({"name": f"restart {r}", "type": "line", "showSymbol": False, "z": 3 if sel else 2,
-                       "data": [[int(a), _f(b)] for a, b in zip(it, gap)],
+                       "data": [[int(a), _f(b)] for a, b in zip(it[keep], gap[keep])],
                        "lineStyle": {"width": 2.5 if sel else 1, "color": _restart_color(run, r),
                                      "opacity": 1 if sel else 0.45},
                        "itemStyle": {"color": _restart_color(run, r)}})
@@ -256,8 +267,9 @@ def trajectory_chart(run: GPRun, hyper: int) -> dict:
         it, _, theta = run.trace(r)
         sel = _is_sel(run, r)
         if len(it):
+            keep = _thin(len(it))
             series.append({"name": f"restart {r}", "type": "line", "showSymbol": False, "z": 3 if sel else 2,
-                           "data": [[int(a), _f(b)] for a, b in zip(it, theta[:, hyper])],
+                           "data": [[int(a), _f(b)] for a, b in zip(it[keep], theta[keep, hyper])],
                            "lineStyle": {"width": 2.5 if sel else 1, "color": _restart_color(run, r),
                                          "opacity": 1 if sel else 0.45}})
         v0 = _f(run["theta_init"][r, hyper])

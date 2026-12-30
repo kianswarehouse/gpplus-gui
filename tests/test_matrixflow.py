@@ -89,3 +89,11 @@ def test_summary_boxes_are_grouped():
     assert box_group("Test RRMSE") == "Test scores" and box_group("95% interval coverage") == "Test scores"
     assert box_group("Logging time (record + save)") == "Cost of recording" and box_group("Run file") == "Cost of recording"
     assert box_group("Train time") == "Training" and box_group("Selected restart") == "Training"
+
+
+def test_long_histories_are_thinned_for_drawing():
+    from gpplus_gui.trainviz import PLOT_POINTS, _thin
+
+    assert _thin(10) == slice(None)
+    idx = _thin(10_000)
+    assert len(idx) <= PLOT_POINTS + 1 and idx[0] == 0 and idx[-1] == 9_999
