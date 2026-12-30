@@ -601,6 +601,8 @@ def generate_script(spec: ModelSpec, data_path: Optional[str] = None, save_model
     w("        mean_s, _, _, std_s = evaluate_gp_model(model, X_test)")
     w("        y_pred = to_original_y(mean_s.detach())")
     w("        y_std = y_test.std(correction=0).item()")
+    w("        if not y_std > 0:  # one test row, or all the same: RRMSE / NIS are not defined (nan)")
+    w("            y_std = float(\"nan\")")
     w("        rmse = torch.sqrt(torch.mean((y_pred - y_test) ** 2)).item()")
     w("        rrmse = rmse / y_std  # relative RMSE: 0 is perfect, 1 is no better than predicting the mean")
     w("        # NIS: normalized interval score of the 95% prediction interval (its width, plus 40 x how far")

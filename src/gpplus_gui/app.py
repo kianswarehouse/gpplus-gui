@@ -352,7 +352,7 @@ class MainPage(ShellMixin, ToolsMixin, UpdatesMixin, BuilderMixin, HyperStepMixi
         if not hasattr(self, "bar_status"):
             return
         problems = (["Load or generate data (1. Data > Load)."] if self.s.df is None else
-                    [p for p in self.s.spec.problems() if self.s.code_override is None])
+                    [p for p in self.s.problems() if self.s.code_override is None])
         tip = ""
         if self.runner.running:
             secs = time.time() - self.run_started if self.run_started else 0

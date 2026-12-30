@@ -35,6 +35,20 @@ class AppState:
         self.experiment_file: Optional[Path] = None  # the .gpexp last opened or saved (Experiments)
         self.view: Optional[str] = None  # the builder view shown last (restored with the session)
 
+    def problems(self) -> list[str]:
+        """What stops a run, in plain words: the spec's problems plus the data's (too few rows, a text output)."""
+        if self.df is None:
+            return ["Load or generate data (1. Data > Load)."]
+        if len(self.df) < 3:
+            return [f"The data has only {len(self.df)} row(s); a GP needs at least 3 (2 to train, 1 to test)."]
+        out = list(self.spec.problems())
+        if not out:
+            try:
+                self.design()
+            except ValueError as exc:
+                out.append(str(exc))
+        return out
+
     # ---- change notification -------------------------------------------------
     def on_change(self, fn: Callable[[], None]) -> None:
         self._listeners.append(fn)

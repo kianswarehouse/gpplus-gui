@@ -187,7 +187,7 @@ class ConsoleMixin:
         if self.runner.running:
             ui.notify("A run is already in progress.", type="warning")
             return
-        problems = self.s.spec.problems()
+        problems = self.s.problems()
         if problems and self.s.code_override is None:
             ui.notify(" ".join(problems), type="warning")
             return

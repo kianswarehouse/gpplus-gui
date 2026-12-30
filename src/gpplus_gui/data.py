@@ -64,20 +64,32 @@ def load_table(path: str | Path, sheet: Optional[str] = None, header_row: int = 
     """Read CSV, Excel, .npy or .npz into a DataFrame."""
     path = Path(path)
     suffix = path.suffix.lower()
-    if suffix in (".csv", ".txt"):
-        df = pd.read_csv(path, header=header_row, sep=None, engine="python")
-    elif suffix == ".tsv":
-        df = pd.read_csv(path, header=header_row, sep="\t")
-    elif suffix in (".xlsx", ".xls"):
-        df = pd.read_excel(path, sheet_name=sheet if sheet else 0, header=header_row)
-    elif suffix == ".npy":
-        arr = np.load(path, allow_pickle=False)
-        df = arrays_to_frame({"x": arr}) if arr.ndim == 2 else arrays_to_frame({"y": arr})
-    elif suffix == ".npz":
-        with np.load(path, allow_pickle=False) as z:
-            df = arrays_to_frame({k: z[k] for k in z.files})
-    else:
+    if suffix not in (".csv", ".txt", ".tsv", ".xlsx", ".xls", ".npy", ".npz"):
         raise ValueError(f"Unsupported file type {suffix!r}. Use CSV, Excel, .npy or .npz.")
+    if not path.exists():
+        raise ValueError(f"{path} does not exist.")
+    if path.stat().st_size == 0:
+        raise ValueError(f"{path.name} is empty.")
+    try:
+        if suffix in (".csv", ".txt"):
+            df = pd.read_csv(path, header=header_row, sep=None, engine="python")
+        elif suffix == ".tsv":
+            df = pd.read_csv(path, header=header_row, sep="\t")
+        elif suffix in (".xlsx", ".xls"):
+            df = pd.read_excel(path, sheet_name=sheet if sheet else 0, header=header_row)
+        elif suffix == ".npy":
+            arr = np.load(path, allow_pickle=False)
+            df = arrays_to_frame({"x": arr}) if arr.ndim == 2 else arrays_to_frame({"y": arr})
+        else:
+            with np.load(path, allow_pickle=False) as z:
+                df = arrays_to_frame({k: z[k] for k in z.files})
+    except UnicodeDecodeError:
+        raise ValueError(f"{path.name} is not a text table (it could not be read as text). Save it as CSV (UTF-8) "
+                         "or Excel.") from None
+    except Exception as exc:  # noqa: BLE001  (pandas / numpy say many things; one clear message)
+        raise ValueError(f"Could not read {path.name} as a table: {exc}") from exc
+    if df.shape[0] == 0:
+        raise ValueError(f"{path.name} has column names but no data rows.")
     df.columns = [str(c).strip() for c in df.columns]
     return df
 
@@ -264,7 +276,14 @@ def build_design(df: pd.DataFrame, spec: ModelSpec) -> Design:
     used = spec.continuous + spec.categorical + spec.sources + [spec.output] + split
     sub = df[used].copy()
     for c in spec.continuous + [spec.output]:
+        before_nan = sub[c].isna()
         sub[c] = pd.to_numeric(sub[c], errors="coerce")
+        if sub[c].isna().all() and not before_nan.all():
+            example = df[c][~before_nan].iloc[0]
+            what = "output" if c == spec.output else "input"
+            raise ValueError(f"The {what} column {c!r} is not numeric (e.g. {example!r}). "
+                             + ("Pick a numeric column as the output." if c == spec.output else
+                                "Make it categorical, or mark it Not used."))
     before = len(sub)
     sub = sub.dropna()
     dropped = before - len(sub)
