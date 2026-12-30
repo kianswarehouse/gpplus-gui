@@ -16,13 +16,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Callable, Optional
 
 import numpy as np
 
 from .capabilities import KERNEL_FLOWS as _KF_ON
-from .kflow import VARIANT_NOTE as _KF_NOTE
+from .kfnotes import VARIANT_NOTE as _KF_NOTE
 
 
 @dataclass(frozen=True)

@@ -26,13 +26,7 @@ from typing import Optional, Sequence
 import gpytorch
 import numpy as np
 
-DEFAULTS = {"k": 5, "fraction": 0.5, "seed": 0}
-
-# Shown with the kernel flow parts of the GUI. The ρ formula matches Owhadi & Yoo (2019) (checked against
-# ||u - v||²/||u||² from the two interpolants); how it is used differs, and the losses are not yet checked.
-VARIANT_NOTE = ("Kernel Flows variant: ρ on fixed random halves of the training data, prior kernel without noise "
-                "(Owhadi & Yoo, 2019, draw new random batches at every step).")
-EXPERIMENTAL_NOTE = "* Experimental: this may not be working correctly in the current build."
+from .kfnotes import DEFAULTS, EXPERIMENTAL_NOTE, VARIANT_NOTE  # noqa: F401  (text and defaults, no torch)
 
 
 def subsets(n: int, k: int = 5, fraction: float = 0.5, seed: int = 0) -> list[np.ndarray]:

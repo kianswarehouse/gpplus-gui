@@ -15,7 +15,7 @@ from typing import Optional
 import numpy as np
 from nicegui import app, ui
 
-from . import (adapter, benchmark, experiment, chartzoom, filepicker, dataviews, hyper, folds, livetrace, metrics, multirun, plotstyle, overlay, runarchive, runenv, study,
+from . import (benchmark, experiment, chartzoom, filepicker, dataviews, hyper, folds, livetrace, metrics, multirun, plotstyle, overlay, runarchive, runenv, study,
                summary, updates,
                synthetic, trainlayout, trainviz, warmup)
 from .uiprefs import CHOICES, CODE_WIDTHS, CONSOLE_BAR, TEXT_SIZES, UiPrefs
@@ -24,7 +24,24 @@ from . import shell
 from . import figexport
 from .history import History
 from . import capabilities as caps
-from . import kflow
+from . import kfnotes
+
+
+class _Lazy:
+    """A module imported on first use (``adapter`` pulls in torch and GP+: seconds at start-up)."""
+
+    def __init__(self, name: str):
+        self._name, self._mod = name, None
+
+    def __getattr__(self, attr):
+        if self._mod is None:
+            import importlib
+
+            self._mod = importlib.import_module(self._name)
+        return getattr(self._mod, attr)
+
+
+adapter = _Lazy("gpplus_gui.adapter")
 from . import support
 from .session import Session
 from .benchpage import BenchmarkPage
@@ -249,11 +266,11 @@ LOSS_HELP = {
              "objective every step. Small ρ: half the points explain the data almost as well as all of them. ρ does "
              "not change when K is scaled and ignores the noise, so it cannot set the output scale or noise level and "
              "gives no uncertainty calibration of its own: the paper pairs it with a likelihood (next option). "
-             "Priors, if set, are added. " + kflow.EXPERIMENTAL_NOTE + " " + kflow.VARIANT_NOTE,
+             "Priors, if set, are added. " + kfnotes.EXPERIMENTAL_NOTE + " " + kfnotes.VARIANT_NOTE,
     "kflow_mle": "log p(y | θ) − λ·ρ: the marginal likelihood (per point, priors included) with the kernel flow ρ "
                  "as a penalty, like the paper's nll_kf loss. The likelihood sets the scale and noise and keeps the "
                  "uncertainty calibrated; ρ favours kernels that generalize from half the data. "
-                 + kflow.EXPERIMENTAL_NOTE,
+                 + kfnotes.EXPERIMENTAL_NOTE,
     "kl": "Not offered: for an exact GP, minimizing KL(data ‖ model) over the training points is maximum likelihood "
           "again (they differ by a constant), so it would only duplicate MLE. A KL term between posterior and prior "
           "belongs to variational / sparse GPs (the ELBO), which GP+'s exact GPR does not have.",

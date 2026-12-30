@@ -164,7 +164,7 @@ class TrainerStepMixin:
             return
         t = self.s.spec.train
         ui.label("Kernel flow ρ").classes("text-sm font-medium mt-2")
-        ui.label(kflow.VARIANT_NOTE).classes("text-xs text-grey-7")
+        ui.label(kfnotes.VARIANT_NOTE).classes("text-xs text-grey-7")
         ui.switch("Trace ρ along each restart (Training view plot, deployment view too)", value=t.kflow_metric,
                   on_change=lambda e: (setattr(t, "kflow_metric", bool(e.value)), self.touch())) \
             .props("dense").classes("text-sm") \
