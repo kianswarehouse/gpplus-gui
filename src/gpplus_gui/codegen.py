@@ -368,7 +368,11 @@ def generate_script(spec: ModelSpec, data_path: Optional[str] = None, save_model
     if tr.record:
         run_file = spec.name + ("_fold{fold}.gprun" if folds else ".gprun")
         w(f"RUN_FILE = {run_file!r}  # model + training history + test predictions (gpplus_gui.runfile)")
-        w(f"RECORD_EVERY = {int(tr.record_every)}  # keep every n-th optimizer iteration in the history")
+        light = tr.recording == "light"
+        every = max(int(tr.record_every), 5) if light else int(tr.record_every)
+        w(f"RECORDING = {('light' if light else 'full')!r}  # light: every 5th iteration, no test curves (cheaper)")
+        w(f"RECORD_EVERY = {every}  # keep every n-th optimizer iteration in the history")
+        w(f"TEST_CURVES = {not light}  # score every restart on the test rows along its iterations (after training)")
         w(f"DEPLOYMENT_MODE = {bool(tr.deployment_mode)}  # True: only the selected restart is scored on the test data")
         kf = ({"k": int(tr.kflow_k), "fraction": float(tr.kflow_fraction), "seed": int(tr.kflow_seed),
                "jitter": float(tr.cholesky_jitter)} if tr.kflow_metric and caps.KERNEL_FLOWS else None)
@@ -568,7 +572,8 @@ def generate_script(spec: ModelSpec, data_path: Optional[str] = None, save_model
     if tr.record:
         w("    # Only while GP+ GUI watches the run: score each restart's newest hyperparameters on the test rows")
         w("    # in this process for the live view. The restarts themselves never see the test data.")
-        w("    with live_test_scores(model, X_test, y_test_scaled, y_test, to_original_y, enabled=not DEPLOYMENT_MODE,")
+        w("    with live_test_scores(model, X_test, y_test_scaled, y_test, to_original_y,")
+        w("                          enabled=TEST_CURVES and not DEPLOYMENT_MODE,")
         w("                          kernel_flow=KERNEL_FLOW):  # rho uses the training data only")
         w("        results = trainer.train()")
     else:
@@ -641,6 +646,7 @@ def generate_script(spec: ModelSpec, data_path: Optional[str] = None, save_model
         w("        X_test=X_test, y_test=y_test, y_test_scaled=y_test_scaled, to_original_y=to_original_y,")
         w("        train_idx=train_idx, test_idx=test_idx, x_names=CONTINUOUS,")
         w("        per_restart_predictions=not DEPLOYMENT_MODE,  # unused restarts never see the test data")
+        w("        test_curve_points=30 if TEST_CURVES else 0,  # test RRMSE / NIS along each restart (full recording)")
         w("        environment=runenv.finish(run_info) if run_info else None,  # versions, times, computer")
         w("        kernel_flow=KERNEL_FLOW,  # rho along each restart, from the training data")
         w('        script_path=globals().get("__file__"),  # this script, kept in the run file')

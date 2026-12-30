@@ -59,6 +59,7 @@ RUNNER = ScriptRunner()
 BENCH = benchmark.BenchmarkRunner()
 STUDY = study.StudyRunner()
 SESSION = Session()
+RECORDINGS = {"full": "Full", "light": "Light", "off": "Off"}  # Trainer setup > Recording (TrainSpec.recording)
 RESTORE_NOTES: list[str] = []  # filled by launch() when the last session was restored
 RESTART_REQUESTED = False  # set by the Restart button; launch() then exits so the supervisor starts the app again
 
@@ -2238,8 +2239,15 @@ class MainPage:
         self.touch()
         self.workers_box.refresh()
 
+    def set_recording(self, value: str) -> None:
+        t = self.s.spec.train
+        t.recording = value if value in RECORDINGS else "light"
+        t.record = t.recording != "off"
+        self.log(f"Recording: {RECORDINGS[t.recording]}")
+        self.touch()
+
     def reset_trainer(self) -> None:
-        t, keep = self.s.spec.train, ("optimizer", "num_inits", "seed", "device", "record", "record_every",
+        t, keep = self.s.spec.train, ("optimizer", "num_inits", "seed", "device", "record", "record_every", "recording",
                                       "deployment_mode", "warmup", "dtype", "parallel", "n_workers", "backend", "objective",
                                       "kflow_metric", "kflow_k", "kflow_fraction", "kflow_seed", "kflow_lambda")
         fresh = TrainSpec()
@@ -2252,13 +2260,17 @@ class MainPage:
     def build_run_step(self) -> None:
         t = self.s.spec.train
         with ui.row().classes("gap-3 items-center"):
-            ui.switch("Save training history (.gprun)", on_change=lambda _: self.touch()).bind_value(t, "record") \
-                .props("dense").tooltip("Every restart's loss and hyperparameters at each iteration, the selected "
-                                        "model and its test predictions, in one compact file. Shown in the "
-                                        "Training tab after the run.")
+            ui.label("Recording").classes("text-sm")
+            ui.toggle(RECORDINGS, value=t.recording if t.recording in RECORDINGS else "light",
+                      on_change=lambda e: self.set_recording(e.value)).props("dense no-caps") \
+                .tooltip("What the run file (.gprun) keeps for the Training view. Full: every kept iteration of "
+                         "every restart and the test RRMSE / NIS along each restart (the 'vs iteration' plots); "
+                         "logging can then take longer than the training itself. Light (default): every 5th "
+                         "iteration and no test curves, for a fraction of the cost. Off: no run file. Training "
+                         "time is measured without the recording either way.")
             number_field("Keep every n-th iteration", bind=(t, "record_every"), min=1, step=1, format="%d",
                          integer=True, on_commit=lambda _: self.touch()).props("dense").classes("w-44") \
-                .bind_visibility_from(t, "record")
+                .bind_visibility_from(t, "recording", lambda v: v == "full")
         ui.switch("Deployment mode", on_change=lambda _: self.touch()).bind_value(t, "deployment_mode") \
             .props("dense").bind_visibility_from(t, "record") \
             .tooltip("Score only the selected restart (lowest training loss) on the test data, as in practice, "
@@ -3995,6 +4007,15 @@ class MainPage:
             order_btn = ui.button("Show and order", icon="tune").props("flat dense no-caps size=sm color=grey-8") \
                 .tooltip("Pick which summary boxes and plots to show, and their order (kept between runs)")
         self.run_info_panel(run)
+        if trainviz.light_recording(run) and not self.layout.deployment_view:
+            with ui.row().classes("w-full items-center no-wrap gap-2 px-2 py-1 rounded gp-soft text-xs"):
+                ui.icon("speed", size="18px").classes("text-grey-7")
+                ui.label("Light recording: every 5th iteration and no test RRMSE / NIS along the restarts (those two "
+                         "plots show a note). Full recording keeps them but logging can take longer than training.") \
+                    .classes("grow")
+                ui.button("Use full recording for the next run", icon="playlist_add_check",
+                          on_click=lambda: (self.set_recording("full"), ui.notify("Recording: Full (next run)"))) \
+                    .props("flat dense no-caps size=sm").set_visibility(self.s.spec.train.recording != "full")
         if self.overlay_rec is not None and SETTINGS.allow_overlay:
             with ui.row().classes("w-full items-center no-wrap gap-2 px-2 py-1 rounded") \
                     .classes("gp-soft2").style(f"border: 1px solid {overlay.COLOR}"):
@@ -4318,6 +4339,13 @@ class MainPage:
             self.s.data_path_for_script()  # arrays from Python get saved so the project can reopen
             if not self.s.spec.data.path:
                 self.s.spec.data.path = str(path.parent / f"{self.s.spec.name}_data.csv")
+            dp = self.s.spec.data.path
+            if dp and experiment.is_unpacked(dp) and self.s.df is not None:
+                # opened from an experiment: the data lives in the unpacked copy, which a project must not point at
+                copy = path.parent / f"{Path(path).name.split('.')[0]}_data.csv"
+                self.s.df.to_csv(copy, index=False)
+                self.s.spec.data.path, self.s.spec.data.sheet, self.s.spec.data.header_row = str(copy), None, 0
+                self.log(f"Copied the experiment's data to {copy} for the project")
             path = self.s.spec.save(path)
             self.s.project_file = path.resolve()
             filepicker.RECENT.add("project", path)

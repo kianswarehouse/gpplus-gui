@@ -185,7 +185,11 @@ class TrainSpec:
     min_loss_change: float = 1e-7  # stop when |loss change| between epochs is below this (0 = never)
     min_epochs: int = 0  # the stop conditions are ignored before this epoch
     record: bool = True  # save a .gprun file with the training history (needs gpplus_gui where the script runs)
-    record_every: int = 1  # keep every n-th optimizer iteration
+    record_every: int = 1  # keep every n-th optimizer iteration (full recording; light keeps at least every 5th)
+    # How much of the training is recorded: "full" (every kept iteration + test scores along every restart),
+    # "light" (every 5th iteration, no test curves: logging costs a fraction of full) or "off" (no .gprun).
+    # ``record`` follows it (record = recording != "off"); old projects without it load as full / off.
+    recording: str = "light"
     deployment_mode: bool = False  # only the selected restart ever sees the test data
     warmup: bool = True  # a tiny untimed fit first, so "Training took" leaves out one-time startup costs
     def workers(self) -> int:
@@ -356,6 +360,9 @@ class ModelSpec:
         train = dict(d.get("train", {}))
         if train.get("n_workers") == default_workers():  # saved with the old default, min(16, cores - 2): now auto
             train["n_workers"] = 0
+        if "recording" not in train:  # saved before the Recording choice: keep what it did then
+            train["recording"] = "full" if train.get("record", True) else "off"
+        train["record"] = train.get("recording") != "off"
         if "objective" not in train and (d.get("hyper") or {}).get("priors"):
             train["objective"] = "map"  # saved before the Loss step: its priors were always in the loss
         d["train"] = train

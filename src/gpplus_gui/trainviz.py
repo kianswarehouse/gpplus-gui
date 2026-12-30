@@ -466,6 +466,22 @@ def _interval_original(run, ok) -> Optional[tuple[np.ndarray, np.ndarray]]:
         return None
 
 
+def light_recording(run) -> bool:
+    """True when the run was made with light recording (no test curves along the restarts)."""
+    try:
+        return (run.manifest.get("settings") or {}).get("RECORDING") == "light"
+    except AttributeError:
+        return False
+
+
+def note_chart(title: str, text: str) -> dict:
+    """An empty plot card with a short note in the middle (e.g. a plot this run did not record)."""
+    return {"title": _title(title, ""), "animation": False, "xAxis": {"show": False}, "yAxis": {"show": False},
+            "series": [], "graphic": [{"type": "text", "left": "center", "top": "middle",
+                                       "style": {"text": text, "fontSize": 12, "fill": "#8a919c",
+                                                 "width": 320, "overflow": "break", "textAlign": "center"}}]}
+
+
 def parity_chart(run: GPRun) -> Optional[dict]:
     """Predicted against true test values (original units) with ±2σ bars where y is standardized-like."""
     if hasattr(run, "runs") and hasattr(run, "folds"):

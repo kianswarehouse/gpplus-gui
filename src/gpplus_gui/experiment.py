@@ -73,6 +73,14 @@ def _run_summary(run_path: Path) -> dict:
         return {}
 
 
+def is_unpacked(path: PathLike, root: Optional[Path] = None) -> bool:
+    """True for a file inside the folder experiments are unpacked to (a project must not point there)."""
+    try:
+        return (root or _open_root()).resolve() in Path(path).resolve().parents
+    except OSError:
+        return False
+
+
 def save_experiment(path: PathLike, state: "AppState", notes: str = "", name: Optional[str] = None) -> Path:
     """Write the current builder state, its data and its shown run(s) to ``path`` (``.gpexp`` added if missing)."""
     from . import __version__

@@ -63,13 +63,18 @@ FOLD_LEGEND = {"loss", "rrmse_vs_iter", "nis_vs_iter", "kflow", "rrmse_vs_loss",
 # along the iterations need test data during training, and test scores against the final training
 # loss compare every restart on it, so both kinds are hidden.
 DEPLOYMENT_HIDDEN = {"rrmse_vs_iter", "nis_vs_iter", "rrmse_vs_loss", "nis_vs_loss"}
+# Light recording skips the test scores along the restarts; these plots then show a note instead.
+LIGHT_SKIPS = {"rrmse_vs_iter", "nis_vs_iter"}
+LIGHT_NOTE = ("Not recorded: this run used light recording. Pick Recording: Full in Trainer setup (or the button "
+              "above the plots) and run again to get the test scores along every restart.")
 HYPER = "hyper:"  # plot key prefix for a hyperparameter trajectory, followed by its label
 # The order a new (or reset) layout lists the plots in. Plots not named here follow, in the order
 # all_charts gives them: the other fixed plots (1D fit), then the other trajectories.
 DEFAULT_ORDER = [
-    "loss", "kflow", "parity", "rrmse_vs_loss", "nis_vs_loss", "nis_vs_iter", "rrmse_vs_iter", "zscore", "finals",
-    HYPER + "Noise (log10)", HYPER + "Mean constant", HYPER + "Output scale (log10)",
+    "loss", "parity", "rrmse_vs_loss", "nis_vs_loss", "nis_vs_iter", "rrmse_vs_iter", "zscore", "finals",
+    "kflow", HYPER + "Noise (log10)", HYPER + "Mean constant", HYPER + "Output scale (log10)",
 ]
+DEFAULT_HIDDEN = {"kflow"}  # listed (tick to show) but not shown in a new layout: Kernel flow rho is experimental
 if not caps.KERNEL_FLOWS:
     DEFAULT_ORDER.remove("kflow")
 
@@ -99,6 +104,8 @@ def all_charts(run: GPRun, deployment: bool = False, settings: Optional[dict] = 
         if k == "finals" and not run.hypers or deployment and k in DEPLOYMENT_HIDDEN:
             continue
         opt = chart(run, k, settings_for(k, (settings or {}).get(k)) if k in PLOT_SETTINGS else None)
+        if opt is None and k in LIGHT_SKIPS and trainviz.light_recording(run):
+            opt = trainviz.note_chart(FIXED_PLOTS[k][0], LIGHT_NOTE)  # keeps its place: the plot is not gone
         if opt is not None:
             out[k] = trainviz.fold_legend(opt, run) if k in FOLD_LEGEND or k.startswith(HYPER) else opt
     return out
@@ -275,7 +282,7 @@ class Layout:
         shown_now = {k for k, on in self.plots if on}
         n_hyper = sum(1 for k in plot_keys if k.startswith(HYPER) and k in shown_now)
         for k in default_order([k for k in plot_keys if k not in known]):
-            shown = True
+            shown = k not in DEFAULT_HIDDEN
             if k.startswith(HYPER):
                 shown = n_hyper < MAX_DEFAULT_TRAJECTORIES
                 n_hyper += 1

@@ -109,3 +109,21 @@ def test_newer_format_is_refused_and_unsafe_members_blocked(tmp_path):
         z.writestr("../outside.txt", "x")
     with pytest.raises(ValueError, match="Unsafe"):
         E.unpack(q, root=tmp_path / "open")
+
+
+def test_unpacked_paths_are_recognised(tmp_path):
+    s = _state(tmp_path, runs=1)
+    path = E.save_experiment(tmp_path / "e.gpexp", s)
+    r = AppState(project_dir=tmp_path / "p")
+    E.open_experiment(path, r, root=tmp_path / "open")
+    assert E.is_unpacked(r.spec.data.path, root=tmp_path / "open")
+    assert not E.is_unpacked(tmp_path / "d.csv", root=tmp_path / "open")
+
+
+def test_old_projects_keep_their_recording_and_new_ones_are_light():
+    from gpplus_gui.spec import ModelSpec
+
+    assert ModelSpec().train.recording == "light" and ModelSpec().train.record
+    old_on = ModelSpec.from_dict({"train": {"record": True}})
+    old_off = ModelSpec.from_dict({"train": {"record": False}})
+    assert old_on.train.recording == "full" and old_off.train.recording == "off" and not old_off.train.record

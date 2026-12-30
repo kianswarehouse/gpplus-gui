@@ -67,3 +67,17 @@ def test_parity_interval_in_original_units_linear_and_log():
     lo, up = _interval_original(log, ok)
     assert np.all(lo < np.exp(ms)) and np.all(up > np.exp(ms))
     assert _interval_original(_FakeRun({"test_mean": ms}), ok) is None
+
+
+def test_light_recording_script_and_notes():
+    from gpplus_gui import codegen, trainlayout
+    from gpplus_gui.spec import ModelSpec, VariableSpec
+
+    spec = ModelSpec(variables=[VariableSpec("x", "continuous"), VariableSpec("y", "output")])
+    spec.data.path = "d.csv"
+    light = codegen.generate_script(spec)
+    assert "RECORDING = 'light'" in light and "RECORD_EVERY = 5" in light and "TEST_CURVES = False" in light
+    assert "test_curve_points=30 if TEST_CURVES else 0" in light
+    spec.train.recording = "full"
+    assert "TEST_CURVES = True" in codegen.generate_script(spec)
+    assert "kflow" in trainlayout.DEFAULT_HIDDEN
