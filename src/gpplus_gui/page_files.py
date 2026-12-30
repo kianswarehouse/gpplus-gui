@@ -217,17 +217,19 @@ class FilesMixin:
         result = await filepicker.pick("open", "project", folder=filepicker.start_folder(
             pf.parent if pf else None, self.s.project_dir))
         if result:
-            result = str(result)
-            try:
-                self._suspend = True
-                self.s.open_project(result.strip().strip('"'))
-                self.mark_saved()
-            except Exception as exc:  # noqa: BLE001
-                self._suspend = False
-                self.fail("Could not open the project", exc)
-                return
+            self.open_project_path(str(result).strip().strip('"'))
+
+    def open_project_path(self, path: str) -> None:
+        try:
+            self._suspend = True
+            self.s.open_project(path)
+            self.mark_saved()
+        except Exception as exc:  # noqa: BLE001
             self._suspend = False
-            filepicker.RECENT.add("project", result)
-            self.s.changed()
-            self.log(f"Opened project {result}")
-            ui.navigate.reload()
+            self.fail("Could not open the project", exc)
+            return
+        self._suspend = False
+        filepicker.RECENT.add("project", path)
+        self.s.changed()
+        self.log(f"Opened project {path}")
+        ui.navigate.reload()

@@ -165,21 +165,6 @@ class ToolsMixin:
         g.problem, g.n_train, g.n_test, g.n_folds = problem, n_train, 200, 1
         self.generate_data()
 
-    def open_project_path(self, path: str) -> None:
-        try:
-            self._suspend = True
-            self.s.open_project(path)
-            self.mark_saved()
-        except Exception as exc:  # noqa: BLE001
-            self._suspend = False
-            self.fail("Could not open the project", exc)
-            return
-        self._suspend = False
-        filepicker.RECENT.add("project", path)
-        self.s.changed()
-        self.log(f"Opened project {path}")
-        ui.navigate.reload()
-
     def predict_dialog(self) -> None:
         """Predict with the shown run on a new file: pick, check, preview, export CSV (predictnew.py)."""
         from . import predictnew

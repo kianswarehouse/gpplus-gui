@@ -50,6 +50,21 @@ of its methods live in mixins, one module per area, all importing the shared nam
 Other pages: `studypage.py` (Studies; logic in `study.py`, guided grids in `comparison.py`) and `benchpage.py`
 (Benchmarks; logic in `benchmark.py`).
 
+Feature modules used by the page (each small, with its own tests):
+
+| Module | What |
+|---|---|
+| `experiment.py` | `.gpexp` files and the experiments folder (save, open, list, rename, duplicate, delete, import) |
+| `predictnew.py` | predictions of a trained run on a new data file (same preprocessing, original units) |
+| `tabledesign.py`, `tabledialog.py` | table designs (columns, order, formats, pivot) and their CSV / Markdown / LaTeX renderers; the dialog |
+| `figexport.py` | figure export with presets (size, DPI, font, PNG / SVG) |
+| `matrixflow.py` | the GP as matrices (X, hyperparameters, K, f, y; one prediction) as SVG |
+| `history.py` | undo / redo of the builder settings (spec snapshots restored in place) |
+| `comparison.py` | the guided comparison study's model grid |
+| `external_models.py` | comparison models for studies (TabPFN, scikit-learn GP, random forest, MLP ensemble, mean) |
+| `settingsio.py`, `paths.py` | settings export / import / reset; where the settings folder is |
+| `kfnotes.py` | Kernel Flows texts the page shows (kept apart from `kflow.py`, which needs gpytorch) |
+
 The shell (`shell.py`) is independent of the page: a `Shell` holds `Command`s (id, title, category, shortcut,
 handler). `page_shell.build_shell` registers them; the palette, the shortcut map and Help > Keyboard shortcuts all
 read the same list.
@@ -71,7 +86,10 @@ read the same list.
 * **A command / shortcut**: one `add(...)` line in `page_shell.build_shell`.
 * **A kernel**: `kernel_expr.LEAF_KINDS` (label, GP+ class) and, if it has parameters, `adapter._leaf_kernel` and
   `codegen`; `capabilities` hides it when the installed GP+ lacks the class.
-* **A comparison model for studies**: a factory in `external_models.py` (anything with `fit` / `predict`).
+* **A comparison model for studies**: a factory in `external_models.py` (anything with `fit` / `predict`) and
+  one entry in `EXTERNAL_MODELS`; it appears in the Studies model list and the guided comparison dialog.
+* **A check that stops a run**: `ModelSpec.problems` (settings only) or `AppState.problems` (needs the data);
+  the bar, the Run button and the readiness text all read `AppState.problems`.
 * **A setting**: a field in `settings.Settings` (saved automatically) and a control in the settings dialog.
 
 ## Start-up time
