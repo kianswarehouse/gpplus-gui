@@ -161,11 +161,6 @@ PLANNED = {
         "model or a scikit-learn GP) without refitting, neural networks as a built-in model, and the results "
         "straight into the table designer.",
     ),
-    "custom_metrics": (
-        "Your own test metrics in the GUI",
-        "Planned: write a metric as a small Python function of (y_true, mean, std) and use it as a table column. "
-        "Today, add one entry to gpplus_gui.metrics.METRICS.",
-    ),
 }
 
 
@@ -320,8 +315,17 @@ All scores are on the test rows, in the original units of y; lower is better unl
   z-scores** (1 = calibrated): available in the Results tables (choose columns).
 * Where: Run info, the Runs menu, the Results tables (Builder and Studies), `scores.jsonl` in study folders.
 
-*Make your own:* custom test metrics are **planned** (not in the GUI yet). Today you can compute any metric from a
-run in Python: `run = load_run(path)` then use `run["y_test"]` and the selected predictions.
+*Make your own:* write a function in a .py file the GUI can import (e.g. in the project folder):
+
+```python
+# my_metrics.py
+import numpy as np
+def mape(y_true, mean, std):  # numpy arrays of the test rows, original units
+    return float(np.mean(np.abs((mean - y_true) / y_true)))
+```
+
+then add a line to **Settings > Custom test metrics**: `MAPE = my_metrics:mape lower`. It becomes a column of the
+results table and the table designer (group *Custom*); `lower` / `higher` says which is better (for bold best).
 """,
     },
     "studies_how": {

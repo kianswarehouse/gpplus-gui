@@ -141,6 +141,65 @@ BY_KEY = {m.key: m for m in METRICS}
 DEFAULT_COLUMNS = [m.key for m in METRICS if m.default]
 
 
+# ---------------------------------------------------------------------------- your own metrics
+# Settings > Custom metrics: one per line, "Label = module:function" (optionally "Label = module:function lower").
+# The function gets (y_true, mean, std) of the test rows in original y units (numpy arrays) and returns a float.
+USER_PREFIX = "user:"
+
+
+def parse_user_metrics(text: str) -> list[tuple[str, str, Optional[str]]]:
+    """(label, "module:function", better) for each line; blank lines and # comments are skipped."""
+    out = []
+    for raw in (text or "").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line or "=" not in line:
+            continue
+        label, target = (p.strip() for p in line.split("=", 1))
+        parts = target.split()
+        better = parts[1].lower() if len(parts) > 1 and parts[1].lower() in ("lower", "higher") else None
+        if label and parts and ":" in parts[0]:
+            out.append((label, parts[0], better))
+    return out
+
+
+def _load(target: str):
+    import importlib
+
+    module, _, name = target.partition(":")
+    return getattr(importlib.import_module(module), name)
+
+
+def _user_fn(target: str):
+    def f(r):
+        from .trainviz import _interval_original
+
+        y = np.asarray(r["y_test"], dtype=float)
+        mean = np.asarray(r.prediction("test_mean_original" if "test_mean_original" in r else "test_mean"), float)
+        ok = np.isfinite(y) & np.isfinite(mean)
+        bars = _interval_original(r, ok)
+        std = (bars[1] - bars[0]) / (2 * 1.96) if bars is not None else np.full(int(ok.sum()), np.nan)
+        return float(_load(target)(y[ok], mean[ok], std))
+    return f
+
+
+def register_user_metrics(text: str) -> list[str]:
+    """Add the user's metrics as table columns (group "Custom"); returns problems (bad module, ...) to show."""
+    global METRICS
+    METRICS = [m for m in METRICS if not m.key.startswith(USER_PREFIX)]
+    problems = []
+    for label, target, better in parse_user_metrics(text):
+        try:
+            _load(target)
+        except Exception as exc:  # noqa: BLE001
+            problems.append(f"{label}: cannot load {target} ({exc})")
+            continue
+        METRICS.append(Metric(USER_PREFIX + label, label, _user_fn(target), ".4g", better, group="Custom",
+                              help=f"Your metric {target}(y_true, mean, std) on the test rows, original units"))
+    BY_KEY.clear()
+    BY_KEY.update({m.key: m for m in METRICS})
+    return problems
+
+
 # ---------------------------------------------------------------------------- rows
 def fold_rows(paths) -> list[tuple[str, object, Optional[int]]]:
     """Rows for the folds of one run: (label, GPRun, fold number)."""

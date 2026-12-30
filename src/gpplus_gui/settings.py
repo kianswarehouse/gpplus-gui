@@ -47,6 +47,7 @@ class Settings:
     check_upstream: bool = True  # ask the branch's upstream (GitHub) for newer commits; read only (updates.py)
     check_upstream_hours: float = 6.0
     support_repo: str = ""  # GitHub owner/name for Help & Support tickets; blank = support.DEFAULT_REPO
+    custom_metrics: str = ""  # "Label = module:function [lower|higher]" per line (metrics.register_user_metrics)
 
     @classmethod
     def load(cls, path: Path = PATH) -> "Settings":

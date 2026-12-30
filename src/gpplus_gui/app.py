@@ -940,6 +940,8 @@ class MainPage:
     def build_shell(self) -> None:
         """Register every command (palette + shortcuts) and draw the status bar (shell.py)."""
         sh, add = self.shell, self.shell.add
+        for problem in metrics.register_user_metrics(SETTINGS.custom_metrics):  # Settings > Custom test metrics
+            self.log(f"[custom metric] {problem}")
         add("palette", "Command palette", "View", sh.palette, "ctrl+k", global_=True, hint="search commands")
         add("palette2", "Command palette", "View", sh.palette, "ctrl+shift+p", global_=True)
         add("file.new", "New session", "File", self.confirm_new_session, "ctrl+alt+n")
@@ -1299,7 +1301,8 @@ class MainPage:
                  "warmup_at_start": SETTINGS.warmup_at_start, "archive_runs": SETTINGS.archive_runs,
                  "keep_runs": SETTINGS.keep_runs, "allow_overlay": SETTINGS.allow_overlay,
                  "include_hostname": SETTINGS.include_hostname, "check_upstream": SETTINGS.check_upstream,
-                 "check_upstream_hours": SETTINGS.check_upstream_hours, "support_repo": SETTINGS.support_repo}
+                 "check_upstream_hours": SETTINGS.check_upstream_hours, "support_repo": SETTINGS.support_repo,
+                 "custom_metrics": SETTINGS.custom_metrics}
         layout = self.prefs.layout()  # Settings > Layout, edited as a draft too
         with ui.dialog() as dialog, ui.card().classes("w-[44rem] gap-3").style("max-height: 90vh; overflow: auto"):
             ui.label("Settings").classes("text-lg font-semibold")
@@ -1330,6 +1333,16 @@ class MainPage:
                 .tooltip("A tiny GP fit in a background process, so torch and GPplus are already loaded from "
                          "disk when you train. The very first run after the computer starts is otherwise slower "
                          "than the ones after it. Benchmark jobs wait for it; it is not part of any job's time.")
+            ui.separator()
+            ui.label("Custom test metrics").classes("font-medium")
+            ui.label("One per line: Label = module:function, optionally followed by lower or higher (which is "
+                     "better). The function gets (y_true, mean, std) of the test rows in original units (numpy "
+                     "arrays) and returns a number. Each becomes a column of the results table and the table designer "
+                     "(group Custom). The module must be importable (e.g. a .py file in the project folder).") \
+                .classes("text-xs text-grey-7")
+            ui.textarea(value=draft["custom_metrics"], placeholder="MAPE = my_metrics:mape lower",
+                        on_change=lambda e: draft.update(custom_metrics=e.value or "")) \
+                .props("dense outlined autogrow").classes("w-full font-mono text-xs")
             ui.separator()
             ui.label("Help & Support").classes("font-medium")
             ui.input("GitHub repository for tickets (owner/name)", value=draft["support_repo"],
@@ -1389,6 +1402,9 @@ class MainPage:
                     for k, v in draft.items():
                         setattr(SETTINGS, k, v)
                     SETTINGS.save()
+                    for problem in metrics.register_user_metrics(SETTINGS.custom_metrics):
+                        self.log(f"[custom metric] {problem}")
+                        ui.notify(problem, type="warning")
                     self.sync_verbosity()
                     self.log(f"Settings saved: GPplus verbosity {SETTINGS.verbosity}.")
                     dialog.close()
@@ -4525,7 +4541,7 @@ class MainPage:
                     ui.label("Rows under the table: mean / median over the folds, each with or without ± std "
                              "(for the shown columns)").classes("text-xs text-grey-7 w-80")
                     self._agg_grid("table")
-                    H.planned("custom_metrics")
+                    ui.label("Your own metrics: Settings > Custom test metrics").classes("text-xs text-grey-7 mt-1")
         with ui.button("Export", icon="ios_share").props("flat dense no-caps size=sm color=grey-8"):
             with ui.menu():
                 ui.menu_item("Download CSV", on_click=lambda: self.export_table("csv"))
