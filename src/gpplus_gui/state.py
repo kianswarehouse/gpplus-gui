@@ -45,8 +45,8 @@ class AppState:
         if not out:
             try:
                 self.design()
-            except ValueError as exc:
-                out.append(str(exc))
+            except Exception as exc:  # noqa: BLE001  (any data problem stops the run with its message)
+                out.append(str(exc) or type(exc).__name__)
         return out
 
     # ---- change notification -------------------------------------------------
