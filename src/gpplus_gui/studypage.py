@@ -13,6 +13,8 @@ import json
 import time
 from dataclasses import asdict
 from pathlib import Path
+
+from .paths import CONFIG_DIR
 from typing import Callable
 
 from nicegui import ui
@@ -24,7 +26,7 @@ from . import study as S
 from .external_models import EXTERNAL_MODELS, is_installed
 from .numfield import number_field
 
-DRAFT = Path.home() / ".gpplus_gui" / "study_draft.json"
+DRAFT = CONFIG_DIR / "study_draft.json"
 DEFAULT_OUT = str(Path.home() / "gpplus_gui_projects" / "studies")
 
 

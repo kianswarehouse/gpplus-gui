@@ -13,6 +13,8 @@ import json
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
+
+from .paths import CONFIG_DIR
 from typing import Callable, Optional
 
 from nicegui import ui
@@ -39,7 +41,7 @@ BUILT_IN = [
 
 
 def _store() -> Path:
-    return Path.home() / ".gpplus_gui" / "figure_presets.json"
+    return CONFIG_DIR / "figure_presets.json"
 
 
 def load_presets(path: Optional[Path] = None) -> list[FigPreset]:

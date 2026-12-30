@@ -22,9 +22,11 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+
+from .paths import CONFIG_DIR
 from typing import Optional, Sequence
 
-RECENT_FILE = Path.home() / ".gpplus_gui" / "recent.json"
+RECENT_FILE = CONFIG_DIR / "recent.json"
 RECENT_MAX = 10
 
 # kind -> (label in the dialogs, extensions; the first is added when saving a name without one)

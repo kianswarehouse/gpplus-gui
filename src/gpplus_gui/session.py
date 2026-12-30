@@ -20,6 +20,8 @@ import os
 import shutil
 import time
 from pathlib import Path
+
+from .paths import CONFIG_DIR
 from typing import TYPE_CHECKING, Optional
 
 import pandas as pd
@@ -27,7 +29,7 @@ import pandas as pd
 if TYPE_CHECKING:
     from .state import AppState
 
-DIR = Path.home() / ".gpplus_gui" / "session"
+DIR = CONFIG_DIR / "session"
 VERSION = 1
 
 

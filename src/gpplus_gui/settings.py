@@ -12,9 +12,11 @@ import os
 import sys
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
+
+from .paths import CONFIG_DIR
 from typing import Optional
 
-PATH = Path.home() / ".gpplus_gui" / "settings.json"
+PATH = CONFIG_DIR / "settings.json"
 
 # name -> (label, what you see)
 VERBOSITY = {

@@ -12,13 +12,15 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+
+from .paths import CONFIG_DIR
 from typing import Callable, Optional
 
 from . import capabilities as caps
 from . import trainviz
 from .runfile import GPRun
 
-LAYOUT_FILE = Path.home() / ".gpplus_gui" / "training_layout.json"
+LAYOUT_FILE = CONFIG_DIR / "training_layout.json"
 LAYOUT_VERSION = 3  # 2: trajectories kept together after the other plots; 3: plots put in DEFAULT_ORDER once
 MAX_DEFAULT_TRAJECTORIES = 4  # with more hyperparameters, only the first few trajectories start ticked
 

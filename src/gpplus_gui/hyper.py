@@ -24,9 +24,11 @@ import copy
 import json
 import math
 from pathlib import Path
+
+from .paths import CONFIG_DIR
 from typing import Optional
 
-PRESETS_PATH = Path.home() / ".gpplus_gui" / "hyper_presets.json"
+PRESETS_PATH = CONFIG_DIR / "hyper_presets.json"
 
 # kind (GP+'s parameter type) -> how the GUI shows it
 KINDS: dict[str, dict] = {

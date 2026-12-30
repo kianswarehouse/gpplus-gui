@@ -20,6 +20,8 @@ import time
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .paths import CONFIG_DIR
 from typing import Optional
 from urllib.parse import urlencode
 
@@ -27,7 +29,7 @@ from urllib.parse import urlencode
 # "Bostanabad-Research-Group/gpplus-gui"; users can still override it in Settings > Help & Support.
 DEFAULT_REPO = "kianswarehouse/gpplus-gui"
 MAX_URL = 7500  # GitHub refuses much longer "new issue" URLs; the body is shortened to fit
-TICKETS_DIR = Path.home() / ".gpplus_gui" / "tickets"
+TICKETS_DIR = CONFIG_DIR / "tickets"
 
 # kind -> (label, GitHub label, hint shown under the message box)
 TYPES = {

@@ -23,6 +23,8 @@ import json
 import math
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+from .paths import CONFIG_DIR
 from typing import Optional
 
 from . import metrics as M
@@ -73,7 +75,7 @@ class TableDesign:
 
 # ---------------------------------------------------------------------------- saved designs
 def _store() -> Path:
-    return Path.home() / ".gpplus_gui" / "table_designs.json"
+    return CONFIG_DIR / "table_designs.json"
 
 
 def load_designs(path: Optional[Path] = None) -> dict[str, TableDesign]:

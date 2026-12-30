@@ -32,6 +32,8 @@ import json
 import shutil
 import zipfile
 from pathlib import Path
+
+from .paths import CONFIG_DIR
 from typing import TYPE_CHECKING, Optional, Union
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -44,7 +46,7 @@ PathLike = Union[str, Path]
 
 
 def _open_root() -> Path:
-    return Path.home() / ".gpplus_gui" / "experiments_open"
+    return CONFIG_DIR / "experiments_open"
 
 
 def _sha256(data: bytes) -> str:

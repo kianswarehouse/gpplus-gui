@@ -30,6 +30,7 @@ from .uiprefs import CHOICES, CODE_WIDTHS, CONSOLE_BAR, TEXT_SIZES, UiPrefs
 from . import help as H
 from . import shell
 from . import figexport
+from .history import History
 from . import capabilities as caps
 from . import kflow
 from . import support
@@ -965,6 +966,13 @@ class MainPage:
         add("help.help", "Help & support", "Help", lambda: support.open_dialog(), "f1", hint="guide report bug")
         add("help.keys", "Keyboard shortcuts", "Help", sh.shortcuts_dialog, "ctrl+/")
         add("data.inspect", "Data inspector", "Data", self.data_inspector, "ctrl+i", hint="table rows columns")
+        add("edit.undo", "Undo (builder settings)", "Edit", self.undo, "ctrl+z")
+        add("edit.redo", "Redo (builder settings)", "Edit", self.redo, "ctrl+y")
+        add("edit.redo2", "Redo (builder settings)", "Edit", self.redo, "ctrl+shift+z")
+        self.history = History()
+        self._history_df = id(self.s.df)
+        self.history.record(self.s.spec)
+        ui.timer(0.5, self._record_history)
         add("view.explorer", "Experiment explorer (side panel)", "View", self.toggle_explorer, "ctrl+b",
             hint="experiments sidebar list")
         self.build_explorer()
@@ -986,6 +994,35 @@ class MainPage:
         sh.set_status("gp", gp)
         self.update_status()
         ui.timer(1.0, self.update_status)
+
+    def _record_history(self) -> None:
+        """Keep an undo step when the builder settings changed (new data starts a new history)."""
+        if self._suspend:
+            return
+        if id(self.s.df) != self._history_df:
+            self._history_df = id(self.s.df)
+            self.history = History()
+        self.history.record(self.s.spec)
+
+    def _after_history(self, what: str, ok: bool) -> None:
+        if not ok:
+            ui.notify(f"Nothing to {what.lower()}", type="info")
+            return
+        self._suspend = True
+        try:
+            self.s.changed()
+            self.hyper_editor.refresh()
+            self.loss_panel.refresh()
+        finally:
+            self._suspend = False
+        self.log(f"{what}: builder settings")
+
+    def undo(self) -> None:
+        self._record_history()  # the latest edit counts as a step first
+        self._after_history("Undo", self.history.undo(self.s.spec))
+
+    def redo(self) -> None:
+        self._after_history("Redo", self.history.redo(self.s.spec))
 
     def update_status(self) -> None:
         """Refresh the status bar texts (cheap: plain attributes and the bar's own labels)."""

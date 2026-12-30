@@ -10,7 +10,9 @@ import json
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
-PATH = Path.home() / ".gpplus_gui" / "ui.json"
+from .paths import CONFIG_DIR
+
+PATH = CONFIG_DIR / "ui.json"
 
 CODE_WIDTHS = {"S": 480, "M": 680, "L": 920}  # the code drawer's width choices (px)
 CONSOLE_BAR = 38  # size of the folded console: just its title bar (px)
