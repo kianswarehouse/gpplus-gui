@@ -497,6 +497,43 @@ Other suites (Bayesian optimization, calibration, operator learning) plug in as 
 <details open>
 <summary>Click to fold the screenshots</summary>
 
+**Start page: new model, open, experiments, examples to try, recent files, what is new.**
+
+![Start page: new model, open, experiments, examples to try, recent files, what is new.](docs/screenshots/start_page.png)
+
+**Command palette (Ctrl+K): every action by name, with its shortcut.**
+
+![Command palette (Ctrl+K): every action by name, with its shortcut.](docs/screenshots/command_palette.png)
+
+**Experiment explorer (Ctrl+B): saved experiments with their scores; open, compare, draw over the shown run.**
+
+![Experiment explorer (Ctrl+B): saved experiments with their scores; open, compare, draw over the shown run.](docs/screenshots/experiment_explorer.png)
+
+**Data inspector (Ctrl+I): the rows (sortable, filterable) and every column's type, missing values and range.**
+
+![Data inspector (Ctrl+I): the rows (sortable, filterable) and every column's type, missing values and range.](docs/screenshots/data_inspector.png)
+
+**Predict on a new data file: same preprocessing, mean / std / 95% interval in original units, CSV export.**
+
+![Predict on a new data file: same preprocessing, mean / std / 95% interval in original units, CSV export.](docs/screenshots/predict_new_data.png)
+
+**Table designer: pick the metric columns and their order; CSV, Markdown or LaTeX (booktabs).**
+
+![Table designer: pick the metric columns and their order; CSV, Markdown or LaTeX (booktabs).](docs/screenshots/table_designer.png)
+
+**The GP as matrices (Covariance view): X and the hyperparameters give K, f and y; one prediction x* to y-hat.**
+
+![The GP as matrices (Covariance view): X and the hyperparameters give K, f and y; one prediction x* to y-hat.](docs/screenshots/matrix_diagram.png)
+
+**Studies > Set up a comparison study: kernels x restarts x optimizers x losses, plus baselines.**
+
+![Studies > Set up a comparison study: kernels x restarts x optimizers x losses, plus baselines.](docs/screenshots/comparison_study.png)
+
+**Settings: search box, custom test metrics, export / import / reset.**
+
+![Settings: search box, custom test metrics, export / import / reset.](docs/screenshots/settings_search.png)
+
+
 **Builder, 1. Data: load a file or generate a test problem; the data matrix and per-column histograms.**
 
 ![Builder, 1. Data: load a file or generate a test problem; the data matrix and per-column histograms.](docs/screenshots/builder_data.png)
@@ -525,9 +562,9 @@ Other suites (Bayesian optimization, calibration, operator learning) plug in as 
 
 ![Studies (in progress): compare models on datasets with the same splits; one results table.](docs/screenshots/studies_results.png)
 
-**Benchmarks (in progress): rerun the paper's experiments (needs the experiments repository).**
+**Benchmarks (in progress): your own benchmarks of built-in test problems are in Studies; paper reruns need the experiments repository.**
 
-![Benchmarks (in progress): rerun the paper's experiments (needs the experiments repository).](docs/screenshots/benchmarks.png)
+![Benchmarks (in progress)](docs/screenshots/benchmarks.png)
 
 **(?) Help & Support > How to use: step-by-step guides and help for every page.**
 
