@@ -25,6 +25,7 @@ from typing import Optional
 import numpy as np
 
 MAX_CELLS = 36
+MAX_ROWS = 800  # training rows used by both pictures (more: an evenly spaced subset, said in the captions)
 CELL = 4.0  # px per drawn cell (big matrices)
 SMALL = 12.0  # px per cell for vectors and small blocks
 
@@ -175,9 +176,15 @@ def hyper_blocks(hypers) -> list[Block]:
     return out
 
 
-def build_svg(X: np.ndarray, hypers, K: np.ndarray, noise_var: float, mean_c: float, seed: int = 0) -> str:
+def _rows_note(n: int, n_total) -> str:
+    return f" ({n} of {n_total} rows used)" if n_total and n_total > n else ""
+
+
+def build_svg(X: np.ndarray, hypers, K: np.ndarray, noise_var: float, mean_c: float, seed: int = 0,
+              n_total=None) -> str:
     """X, hyperparameter blocks → K → f → y = f + ε, with one prior draw of f and ε."""
     n, d = X.shape
+    note = _rows_note(n, n_total)
     rng = np.random.default_rng(seed)
     try:
         L = np.linalg.cholesky(0.5 * (K + K.T) + 1e-6 * np.eye(n) * max(1.0, float(np.abs(K).max())))
@@ -187,7 +194,7 @@ def build_svg(X: np.ndarray, hypers, K: np.ndarray, noise_var: float, mean_c: fl
     eps = rng.standard_normal(n) * np.sqrt(max(noise_var, 0.0))
     y = f + eps
     blocks = hyper_blocks(hypers)
-    items: list = [Block("X", n, d, _shrink(X), "training inputs")]
+    items: list = [Block("X", n, d, _shrink(X), "training inputs" + note)]
     if blocks:
         items += ["⊕", blocks]
     items += ["→", Block("K = k(X, X)", n, n, _shrink(K), "prior covariance"),
@@ -198,7 +205,7 @@ def build_svg(X: np.ndarray, hypers, K: np.ndarray, noise_var: float, mean_c: fl
 
 
 def predict_svg(X: np.ndarray, y_train: np.ndarray, x_star: np.ndarray, kernel_fn, noise_var: float,
-                mean_c: float) -> tuple[str, float, float]:
+                mean_c: float, n_total=None) -> tuple[str, float, float]:
     """x* → k* → ŷ, σ*² for one test input. ``kernel_fn(A, B)`` gives the kernel matrix between rows."""
     n, d = X.shape
     k_star = np.asarray(kernel_fn(x_star[None, :], X)).reshape(1, n)
@@ -212,7 +219,8 @@ def predict_svg(X: np.ndarray, y_train: np.ndarray, x_star: np.ndarray, kernel_f
     y_hat = float(mean_c + (k_star @ alpha).reshape(-1)[0])
     var = max(float(k_ss - (k_star @ v).reshape(-1)[0]), 0.0)
     items = [Block("x*", 1, d, _shrink(x_star[None, :]), "a test input"),
-             "→", Block("k* = k(x*, X)", 1, n, _shrink(k_star), "similarity to each training row"),
+             "→", Block("k* = k(x*, X)", 1, n, _shrink(k_star), "similarity to each training row"
+                        + _rows_note(n, n_total)),
              "→", [Block("ŷ", 1, 1, np.array([[y_hat]]), f"{y_hat:.3g} (scaled y)"),
                    Block("σ*²", 1, 1, np.array([[var]]), f"{var:.3g} (f; a new y adds σ²ₙ)")]]
     return row_svg(items), y_hat, var

@@ -669,21 +669,20 @@ class ViewsMixin:
         if not mf or getattr(self, "mf_build", None) is None or self.cov_kernel is None:
             return
         try:
-            X = np.asarray(self.cov_points, dtype=float)
-            y = mf["y"]
+            # Both pictures use the same training rows: all of them, or (big data) the same evenly spaced subset,
+            # labelled with the real count so the sizes always agree with each other and with the data.
             Xtr = np.asarray(self.s.prepared().X_train, dtype=float)
-            if len(X) != len(Xtr):  # the heat map thins big data; the matrices use the same rows
-                idx = np.linspace(0, len(Xtr) - 1, len(X)).astype(int)
-                y = y[idx]
-            K = adapter.covariance(self.cov_kernel, X)
+            n_all = len(Xtr)
+            keep = np.arange(n_all) if n_all <= matrixflow.MAX_ROWS else \
+                np.linspace(0, n_all - 1, matrixflow.MAX_ROWS).astype(int)
+            Xp, yp = Xtr[keep], mf["y"][keep]
+            K = adapter.covariance(self.cov_kernel, Xp)
             noise = 10.0 ** float(mf["noise"])
-            c = float(mf["c"]) if "c" in mf else (float(np.mean(y)) if len(y) else 0.0)
-            self.mf_build.content = matrixflow.build_svg(X, adapter.hyperparameters(self.cov_kernel, self.s.spec),
-                                                         K, noise, c)
+            c = float(mf["c"]) if "c" in mf else (float(np.mean(yp)) if len(yp) else 0.0)
+            self.mf_build.content = matrixflow.build_svg(Xp, adapter.hyperparameters(self.cov_kernel, self.s.spec),
+                                                         K, noise, c, n_total=n_all)
             row = min(int(mf["row"]), len(mf["X_test"]) - 1)
             xs = mf["X_test"][row]
-            Xp = Xtr if len(Xtr) <= 800 else Xtr[np.linspace(0, len(Xtr) - 1, 800).astype(int)]
-            yp = mf["y"] if len(Xtr) <= 800 else mf["y"][np.linspace(0, len(Xtr) - 1, 800).astype(int)]
 
             def kfn(A, B):
                 import torch
@@ -691,7 +690,7 @@ class ViewsMixin:
                 with torch.no_grad():
                     return self.cov_kernel(torch.as_tensor(A, dtype=adapter.DTYPE),
                                            torch.as_tensor(B, dtype=adapter.DTYPE)).to_dense().cpu().numpy()
-            svg, _, _ = matrixflow.predict_svg(Xp, yp, xs, kfn, noise, c if "c" in mf else float(np.mean(yp)))
+            svg, _, _ = matrixflow.predict_svg(Xp, yp, xs, kfn, noise, c, n_total=n_all)
             self.mf_pred.content = svg
         except Exception as exc:  # noqa: BLE001
             self.mf_build.content = f"<span class='text-negative text-xs'>Cannot draw the matrices: " \

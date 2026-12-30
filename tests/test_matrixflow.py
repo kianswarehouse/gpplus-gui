@@ -97,3 +97,14 @@ def test_long_histories_are_thinned_for_drawing():
     assert _thin(10) == slice(None)
     idx = _thin(10_000)
     assert len(idx) <= PLOT_POINTS + 1 and idx[0] == 0 and idx[-1] == 9_999
+
+
+def test_both_pictures_use_the_same_rows_and_say_so():
+    rng = np.random.default_rng(3)
+    X = rng.normal(size=(208, 3))
+    svg_b = MF.build_svg(X, [], _rbf(X, X), 1e-2, 0.0, n_total=208)
+    svg_p, _, _ = MF.predict_svg(X, np.zeros(208), X[0], _rbf, 1e-2, 0.0, n_total=208)
+    assert "208 × 3" in svg_b and "208 × 208" in svg_b and "1 × 208" in svg_p and "rows used" not in svg_b
+    Xs = X[:100]
+    svg_b2 = MF.build_svg(Xs, [], _rbf(Xs, Xs), 1e-2, 0.0, n_total=208)
+    assert "100 of 208 rows used" in svg_b2
