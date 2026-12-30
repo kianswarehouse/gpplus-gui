@@ -19,13 +19,16 @@ from .page_shell import ShellMixin
 from .page_tools import ToolsMixin
 from .page_updates import UpdatesMixin
 from .page_builder import BuilderMixin
+from .page_hyper import HyperStepMixin
+from .page_trainer import TrainerStepMixin
 from .page_views import ViewsMixin
 from .page_console import ConsoleMixin
 from .page_training import TrainingMixin
 from .page_files import FilesMixin
 
 
-class MainPage(ShellMixin, ToolsMixin, UpdatesMixin, BuilderMixin, ViewsMixin, ConsoleMixin, TrainingMixin, FilesMixin):
+class MainPage(ShellMixin, ToolsMixin, UpdatesMixin, BuilderMixin, HyperStepMixin, TrainerStepMixin,
+               ViewsMixin, ConsoleMixin, TrainingMixin, FilesMixin):
     """Builds the page and wires every control to the shared AppState."""
 
     def __init__(self, state: AppState, runner: ScriptRunner):

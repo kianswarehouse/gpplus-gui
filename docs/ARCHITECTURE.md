@@ -38,7 +38,9 @@ of its methods live in mixins, one module per area, all importing the shared nam
 |---|---|
 | `page_shell.py` | commands (palette, shortcuts), status bar, undo / redo, night mode, settings entry points |
 | `page_tools.py` | experiment explorer, data inspector, predictions on new data, start page, notifications, settings dialog |
-| `page_builder.py` | left side of the builder: data, variables, preprocessing, kernel, inits / priors, trainer steps |
+| `page_builder.py` | left side of the builder: step layout, data, variables, preprocessing, kernel |
+| `page_hyper.py` | the GP setup step "Inits, priors & constraints" |
+| `page_trainer.py` | the trainer steps: optimizer, loss, train and export (recording choice) |
 | `page_views.py` | right side of the builder: data, preprocessing, covariance (with the matrix diagram), model, hyper views |
 | `page_console.py` | console, code panel, run / export actions |
 | `page_training.py` | Training view: live plots, results, summary boxes, plot grid, tables, overlay |
