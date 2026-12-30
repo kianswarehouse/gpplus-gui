@@ -64,6 +64,7 @@ RUNNER = ScriptRunner()
 BENCH = benchmark.BenchmarkRunner()
 STUDY = study.StudyRunner()
 SESSION = Session()
+NOTICES: list[tuple[str, str, str]] = []  # (time, kind, text): errors and warnings of this app run (status bar bell)
 RECORDINGS = {"full": "Full", "light": "Light", "off": "Off"}  # Trainer setup > Recording (TrainSpec.recording)
 RESTORE_NOTES: list[str] = []  # filled by launch() when the last session was restored
 RESTART_REQUESTED = False  # set by the Restart button; launch() then exits so the supervisor starts the app again
@@ -439,10 +440,55 @@ class MainPage:
                 self.last_line.text = msg[:400]
 
     def fail(self, what: str, exc: Exception) -> None:
-        ui.notify(f"{what}: {exc}", type="negative", multi_line=True)
+        NOTICES.append((time.strftime("%H:%M:%S"), "error", f"{what}: {exc}"))
+        ui.notify(f"{what}: {exc}", type="negative", multi_line=True,
+                  actions=[{"label": "Report", "color": "white",
+                            ":handler": "() => emitEvent('gp_report_error')"}])
         self.log(f"[error] {what}: {exc}")
         self.log(traceback.format_exc().strip().splitlines()[-1])
         traceback.print_exc()  # full traceback in the terminal that started the GUI
+
+    # ---- unsaved changes: the builder settings against the last save / open
+    def mark_saved(self) -> None:
+        from .history import snapshot
+
+        self.s.saved_snapshot = snapshot(self.s.spec)
+
+    def is_dirty(self) -> bool:
+        from .history import snapshot
+
+        saved = getattr(self.s, "saved_snapshot", None)
+        return saved is not None and snapshot(self.s.spec) != saved
+
+    def confirm_discard(self, action, what: str = "continue") -> None:
+        """Run ``action`` now, or after asking when the builder has unsaved changes."""
+        if not self.is_dirty():
+            out = action()
+            if hasattr(out, "__await__"):
+                import asyncio
+
+                asyncio.ensure_future(out)
+            return
+        with ui.dialog() as d, ui.card():
+            ui.label("The builder has unsaved changes").classes("font-medium")
+            ui.label(f"Save them first, or discard them and {what}?").classes("text-sm text-grey-8")
+
+            def go(save: bool):
+                d.close()
+                if save:
+                    self.save_experiment_dialog()
+                    return
+                self.mark_saved()
+                out = action()
+                if hasattr(out, "__await__"):
+                    import asyncio
+
+                    asyncio.ensure_future(out)
+            with ui.row().classes("w-full justify-end gap-2"):
+                ui.button("Cancel", on_click=d.close).props("flat")
+                ui.button("Discard", on_click=lambda: go(False)).props("flat color=negative")
+                ui.button("Save as experiment...", icon="save", on_click=lambda: go(True)).props("unelevated")
+        d.open()
 
     def touch(self) -> None:
         """Call after any spec change: refresh everything that depends on it."""
@@ -489,7 +535,8 @@ class MainPage:
                     .props("flat dense no-caps color=white") \
                     .tooltip("Start over with no data and default settings (the last session is restored "
                              "automatically when the app starts)")
-                ui.button("Open", icon="folder_open", on_click=self.open_project_dialog) \
+                ui.button("Open", icon="folder_open",
+                          on_click=lambda: self.confirm_discard(self.open_project_dialog, "open a project")) \
                     .props("flat dense no-caps color=white") \
                     .tooltip("Open a .gpplus.json project: the project folder's projects, recent ones, or Browse...")
                 with ui.dropdown_button("Save", icon="save", split=True, auto_close=True, on_click=self.save_project) \
@@ -891,6 +938,7 @@ class MainPage:
         s.df, s.spec, s.code_override = None, ModelSpec(), None
         s.run_path, s.fold_runs, s.recent_runs = None, [], []
         s.gen.__dict__.update(synthetic.GenSpec().__dict__)
+        s.saved_snapshot = None  # the empty session counts as saved
         ui.navigate.reload()
 
     def confirm_restart(self) -> None:
@@ -947,7 +995,8 @@ class MainPage:
         add("palette", "Command palette", "View", sh.palette, "ctrl+k", global_=True, hint="search commands")
         add("palette2", "Command palette", "View", sh.palette, "ctrl+shift+p", global_=True)
         add("file.new", "New session", "File", self.confirm_new_session, "ctrl+alt+n")
-        add("file.open", "Open project...", "File", self.open_project_dialog, "ctrl+o", global_=True)
+        add("file.open", "Open project...", "File", lambda: self.confirm_discard(self.open_project_dialog, "open a project"),
+            "ctrl+o", global_=True)
         add("file.save", "Save project", "File", self.save_project, "ctrl+s", global_=True)
         add("file.saveas", "Save project as...", "File", self.save_project_as, "ctrl+shift+s", global_=True)
         add("exp.save", "Save experiment...", "Experiments", self.save_experiment_dialog, "ctrl+alt+s",
@@ -976,6 +1025,8 @@ class MainPage:
         add("edit.redo", "Redo (builder settings)", "Edit", self.redo, "ctrl+y")
         add("edit.redo2", "Redo (builder settings)", "Edit", self.redo, "ctrl+shift+z")
         self.history = History()
+        if getattr(self.s, "saved_snapshot", None) is None:
+            self.mark_saved()  # what the app opened with counts as saved
         self._history_df = id(self.s.df)
         self.history.record(self.s.spec)
         ui.timer(0.5, self._record_history)
@@ -984,12 +1035,18 @@ class MainPage:
             hint="experiments sidebar list")
         self.build_explorer()
         sh.install_keys()
+        ui.on("gp_report_error", lambda: support.open_dialog("report"))
+        add("view.notices", "Notifications (errors and warnings)", "View", self.notices_dialog, "ctrl+shift+m",
+            hint="errors warnings messages")
         sh.status_bar([("file", "description", "The project or experiment file this session was opened from / "
                                                "saved to"),
                        ("data", "table_view", "Loaded data"),
                        ("model", "hub", "Kernel"),
                        ("_space", "radio_button_unchecked", "Last run / running"),
-                       ("rec", "speed", "Recording (Trainer setup)"),
+                       ("rec", "speed", "Recording (Trainer setup): click to change",
+                        lambda: self.show_view("train")),
+                       ("notices", "notifications", "Errors and warnings of this session (Ctrl+Shift+M)",
+                        lambda: self.notices_dialog()),
                        ("gp", "memory", "GP+ in use (Help > About for details)")])
         try:
             from . import runenv
@@ -1047,7 +1104,7 @@ class MainPage:
         """Refresh the status bar texts (cheap: plain attributes and the bar's own labels)."""
         sh, s = self.shell, self.s
         f = getattr(s, "experiment_file", None) or s.project_file
-        sh.set_status("file", Path(f).name if f else "unsaved session")
+        sh.set_status("file", (Path(f).name if f else "unsaved session") + (" •" if self.is_dirty() else ""))
         if s.df is not None:
             sh.set_status("data", f"{s.df.shape[0]} rows × {s.df.shape[1]} columns")
         else:
@@ -1060,6 +1117,8 @@ class MainPage:
             sh.set_status("model", "-")
         sh.set_status("_space", getattr(getattr(self, "bar_status", None), "text", "") or "ready")
         sh.set_status("rec", f"Recording: {RECORDINGS.get(s.spec.train.recording, '?')}")
+        n_err = sum(1 for _, kind, _ in NOTICES if kind == "error")
+        sh.set_status("notices", f"{n_err} error{'s' if n_err != 1 else ''}" if n_err else "no errors")
 
     # ------------------------------------------------------------------ experiment explorer (left side panel)
     def build_explorer(self) -> None:
@@ -1184,7 +1243,8 @@ class MainPage:
                     for problem, label, n in self.EXAMPLES:
                         if problem in synthetic.PROBLEMS:
                             ui.button(label, icon="auto_awesome",
-                                      on_click=lambda p=problem, n=n: (dialog.close(), self.load_example(p, n))) \
+                                      on_click=lambda p=problem, n=n: (dialog.close(), self.confirm_discard(
+                                          lambda: self.load_example(p, n), "load the example"))) \
                                 .props("flat dense no-caps align=left").classes("w-full")
                 with ui.column().classes("gap-1").style("flex: 1 1 0; min-width: 0"):
                     ui.label("Recent experiments").classes("text-subtitle2 font-medium")
@@ -1198,7 +1258,8 @@ class MainPage:
                         ui.label("None yet").classes("text-xs text-grey-6")
                     for p in recent_prj:
                         ui.button(p.name, icon="description",
-                                  on_click=lambda p=p: (dialog.close(), self.open_project_path(str(p)))) \
+                                  on_click=lambda p=p: (dialog.close(), self.confirm_discard(
+                                      lambda: self.open_project_path(str(p)), "open the project"))) \
                             .props("flat dense no-caps align=left").classes("w-full").tooltip(str(p))
                 with ui.column().classes("gap-1").style("flex: 1 1 0; min-width: 0"):
                     ui.label("What's new").classes("text-subtitle2 font-medium")
@@ -1219,6 +1280,7 @@ class MainPage:
         try:
             self._suspend = True
             self.s.open_project(path)
+            self.mark_saved()
         except Exception as exc:  # noqa: BLE001
             self._suspend = False
             self.fail("Could not open the project", exc)
@@ -1304,6 +1366,28 @@ class MainPage:
                 self.log(f"Saved predictions {target}")
                 ui.notify(f"Saved {target}", type="positive")
         dialog.open()
+
+    def notices_dialog(self) -> None:
+        with ui.dialog() as d, ui.card().style("width: min(44rem, 94vw); max-width: 94vw; max-height: 80vh"):
+            with ui.row().classes("w-full items-center"):
+                ui.label("Notifications").classes("text-base font-medium")
+                ui.space()
+                ui.button("Clear", on_click=lambda: (NOTICES.clear(), d.close())).props("flat dense no-caps")
+                ui.button("Report a problem", icon="feedback", on_click=lambda: (d.close(), support.open_dialog("report"))) \
+                    .props("flat dense no-caps")
+                ui.button(icon="close", on_click=d.close).props("flat dense round")
+            if not NOTICES:
+                ui.label("Nothing went wrong in this session.").classes("text-sm text-grey-7")
+            with ui.column().classes("w-full gap-1").style("overflow: auto"):
+                for t, kind, text in reversed(NOTICES[-200:]):
+                    with ui.row().classes("w-full no-wrap items-start gap-2"):
+                        ui.icon("error" if kind == "error" else "warning", size="18px",
+                                color="negative" if kind == "error" else "warning")
+                        ui.label(t).classes("text-xs text-grey-7 whitespace-nowrap")
+                        ui.label(text).classes("text-sm break-all")
+            ui.label("The console (bottom) has the full log; the terminal that started the app has tracebacks.") \
+                .classes("text-xs text-grey-6")
+        d.open()
 
     def data_inspector(self) -> None:
         """The loaded table: sortable, filterable, with each column's type and range (a variable explorer)."""
@@ -4848,6 +4932,7 @@ class MainPage:
             path = self.s.spec.save(path)
             self.s.project_file = path.resolve()
             filepicker.RECENT.add("project", path)
+            self.mark_saved()
             self.log(f"Saved project {path}")
             ui.notify(f"Saved {path}", type="positive")
         except Exception as exc:  # noqa: BLE001
@@ -4888,6 +4973,7 @@ class MainPage:
                     target = store.path_for(name.value)
                     path = experiment.save_experiment(target, self.s, notes=notes.value or "", name=name.value)
                     self.s.experiment_file = path.resolve()
+                    self.mark_saved()
                     filepicker.RECENT.add("experiment", path)
                     self.log(f"Saved experiment {path}")
                     ui.notify(f"Saved {path.name}", type="positive")
@@ -4899,10 +4985,14 @@ class MainPage:
                 ui.button("Save", icon="save", on_click=save)
         dialog.open()
 
-    def open_experiment(self, path) -> None:
+    def open_experiment(self, path, force: bool = False) -> None:
+        if not force and self.is_dirty():
+            self.confirm_discard(lambda: self.open_experiment(path, force=True), "open the experiment")
+            return
         try:
             self._suspend = True
             notes = experiment.open_experiment(path, self.s)
+            self.mark_saved()
         except Exception as exc:  # noqa: BLE001
             self._suspend = False
             self.fail("Could not open the experiment", exc)
@@ -5060,6 +5150,7 @@ class MainPage:
             try:
                 self._suspend = True
                 self.s.open_project(result.strip().strip('"'))
+                self.mark_saved()
             except Exception as exc:  # noqa: BLE001
                 self._suspend = False
                 self.fail("Could not open the project", exc)

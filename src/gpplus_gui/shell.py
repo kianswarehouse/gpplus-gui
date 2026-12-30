@@ -173,15 +173,17 @@ class Shell:
         dialog.open()
 
     # ---- status bar
-    def status_bar(self, items: list[tuple[str, str, Optional[str]]]) -> None:
-        """A footer: ``items`` = (key, icon, tooltip). ``set_status(key, text)`` changes one later."""
+    def status_bar(self, items: list[tuple]) -> None:
+        """A footer: ``items`` = (key, icon, tooltip[, on_click]). ``set_status(key, text)`` changes one later."""
         with ui.footer().classes("gp-statusbar items-center no-wrap gap-4 px-3 py-0"):
-            for key, icon, tip in items:
-                with ui.row().classes("items-center no-wrap gap-1") as cell:
+            for key, icon, tip, *click in items:
+                with ui.row().classes("items-center no-wrap gap-1" + (" cursor-pointer" if click else "")) as cell:
                     ui.icon(icon, size="14px")
                     self.status[key] = ui.label("").classes("whitespace-nowrap")
                 if tip:
                     cell.tooltip(tip)
+                if click:
+                    cell.on("click", click[0])
                 if key == "_space":
                     cell.classes("grow")
             from . import support
