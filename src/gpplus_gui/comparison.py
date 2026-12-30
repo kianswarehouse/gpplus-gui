@@ -59,3 +59,39 @@ def baselines(keys: list[str]) -> list[StudyModel]:
     from .external_models import EXTERNAL_MODELS
 
     return [StudyModel(name=k, kind="external", model=k) for k in keys if k in EXTERNAL_MODELS]
+
+
+def problem_grid(folder, problems: list[str], sizes: list[int], noises: list[float], seeds: int = 1,
+                 n_test: int = 500, dims: int = 4) -> list:
+    """Generated test problems as study datasets: one GUI project per problem x training size x noise x seed.
+
+    Each project holds its data file (train rows + a fixed test set, labelled in a split column), so every
+    model in the study is scored on the same test rows. This is a benchmark that needs no outside repository.
+    """
+    from pathlib import Path
+
+    from . import synthetic
+    from .state import AppState
+    from .study import StudyDataset, _safe
+
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    out = []
+    for prob in problems:
+        if prob not in synthetic.PROBLEMS:
+            continue
+        for n in sizes:
+            for noise in noises:
+                for seed in range(int(seeds)):
+                    g = synthetic.GenSpec(problem=prob, dims=dims, n_train=int(n), n_test=int(n_test),
+                                          train_noise=float(noise), seed=42 + seed)
+                    path = folder / f"{g.file_stem()}.csv"
+                    synthetic.generate(g).to_csv(path, index=False)
+                    s = AppState(project_dir=folder)
+                    s.load_file(str(path))
+                    s.spec.data.generator = g.to_dict()
+                    name = f"{prob} n{n}" + (f" noise{noise:g}" if noise else "") + (f" s{seed + 1}" if seeds > 1 else "")
+                    s.spec.name = _safe(name)
+                    proj = s.spec.save(folder / f"{_safe(name)}.gpplus.json")
+                    out.append(StudyDataset(name=name, project=str(proj)))
+    return out

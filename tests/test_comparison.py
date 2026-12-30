@@ -27,3 +27,13 @@ def test_mlp_baseline_fits_and_gives_std():
     mean, std = m.predict(X)
     assert mean.shape == (60,) and (std > 0).all()
     assert np.sqrt(np.mean((mean - y) ** 2)) < 0.5 * np.std(y)
+
+
+def test_problem_grid_makes_labelled_datasets(tmp_path):
+    from gpplus_gui.comparison import problem_grid
+
+    ds = problem_grid(tmp_path, ["sine_1d", "borehole", "nope"], sizes=[10, 20], noises=[0.0, 0.05], seeds=1,
+                      n_test=50)
+    assert len(ds) == 8 and ds[0].name == "sine_1d n10" and ds[1].name == "sine_1d n10 noise0.05"
+    spec = ds[-1].spec()
+    assert spec.split_column is not None and spec.output is not None and len(spec.continuous) == 8

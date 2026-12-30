@@ -164,6 +164,10 @@ class StudyPage:
             ui.button("Add the Builder's data (roles, transforms, split)", icon="input",
                       on_click=self.add_builder_dataset).props("flat dense no-caps")
             with ui.row().classes("gap-2 items-end w-full"):
+                ui.button("Generated test problems...", icon="auto_awesome", on_click=self.problems_dialog) \
+                    .props("flat dense no-caps") \
+                    .tooltip("A benchmark of built-in test functions: problems x training sizes x noise levels x "
+                             "seeds, each with a fixed test set")
                 ui.button("From an experiment (.gpexp)...", icon="science",
                           on_click=lambda: self.pick_experiment("dataset")).props("flat dense no-caps") \
                     .tooltip("The experiment's data with its roles, transforms and split")
@@ -177,6 +181,76 @@ class StudyPage:
                 out = ui.input("Output column").props("dense").classes("w-28")
                 ui.button(icon="add", on_click=lambda: self.add_file_dataset(name.value, path.value, out.value)) \
                     .props("flat dense round")
+
+    def problems_dialog(self) -> None:
+        """Add generated test problems as datasets (comparison.problem_grid): a benchmark without any repository."""
+        from . import comparison as C
+        from . import synthetic
+
+        pick = {"problems": [], "sizes": "20, 50, 100", "noises": "0, 0.05", "seeds": 1, "n_test": 500, "dims": 4}
+        with ui.dialog() as dialog, ui.card().style("width: min(46rem, 94vw); max-width: 94vw; max-height: 90vh"):
+            ui.label("Generated test problems").classes("text-base font-medium")
+            ui.label("Every combination becomes a dataset with its own training rows and a fixed test set (same "
+                     "for every model), so the study compares models across problems, data sizes and noise levels: "
+                     "a benchmark that needs no outside repository.").classes("text-xs text-grey-7")
+            count = ui.label().classes("text-sm font-medium")
+
+            def numbers(text, cast):
+                out = []
+                for x in str(text).replace(",", " ").split():
+                    try:
+                        out.append(cast(x))
+                    except ValueError:
+                        pass
+                return out
+
+            def update():
+                n = len(pick["problems"]) * len(numbers(pick["sizes"], int)) * max(1, len(numbers(pick["noises"],
+                                                                                             float))) * int(pick["seeds"] or 1)
+                count.text = f"{n} datasets × {len(self.study.models)} model(s) = {n * len(self.study.models)} jobs"
+            with ui.row().classes("gap-2"):
+                for key, prob in synthetic.PROBLEMS.items():
+                    ui.checkbox(prob.label, on_change=lambda e, key=key: (
+                        pick["problems"].append(key) if e.value else pick["problems"].remove(key), update())) \
+                        .props("dense").classes("text-sm")
+            with ui.row().classes("gap-3 items-end"):
+                ui.input("Training sizes", value=pick["sizes"],
+                         on_change=lambda e: (pick.update(sizes=e.value or ""), update())).props("dense").classes("w-40")
+                ui.input("Noise levels (fraction of std)", value=pick["noises"],
+                         on_change=lambda e: (pick.update(noises=e.value or ""), update())).props("dense").classes("w-48")
+                number_field("Seeds", value=1, min=1, max=20, step=1, format="%d", integer=True,
+                             on_commit=lambda v: (pick.update(seeds=int(v or 1)), update())).props("dense").classes("w-20")
+                number_field("Test rows", value=500, min=10, step=50, format="%d", integer=True,
+                             on_commit=lambda v: pick.update(n_test=int(v or 500))).props("dense").classes("w-24")
+                number_field("Inputs (any-D problems)", value=4, min=1, max=50, step=1, format="%d", integer=True,
+                             on_commit=lambda v: pick.update(dims=int(v or 4))).props("dense").classes("w-40")
+            update()
+
+            def add():
+                if not pick["problems"]:
+                    ui.notify("Tick at least one problem.", type="warning")
+                    return
+                folder = Path(self.study.output_dir) / S._safe(self.study.name) / "datasets"
+                try:
+                    new = C.problem_grid(folder, pick["problems"], numbers(pick["sizes"], int) or [50],
+                                         numbers(pick["noises"], float) or [0.0], int(pick["seeds"] or 1),
+                                         int(pick["n_test"]), int(pick["dims"]))
+                except Exception as exc:  # noqa: BLE001
+                    ui.notify(f"Could not generate: {exc}", type="negative")
+                    return
+                taken = [d.name for d in self.study.datasets]
+                for d in new:
+                    d.name = self._unique(d.name, taken)
+                    taken.append(d.name)
+                self.study.datasets.extend(new)
+                self.datasets_panel.refresh()
+                self.changed()
+                ui.notify(f"Added {len(new)} datasets")
+                dialog.close()
+            with ui.row().classes("w-full justify-end gap-2"):
+                ui.button("Cancel", on_click=dialog.close).props("flat")
+                ui.button("Add datasets", icon="add", on_click=add).props("unelevated")
+        dialog.open()
 
     def comparison_wizard(self) -> None:
         """Make the model grid of a comparison study from the Builder's setup (comparison.py)."""

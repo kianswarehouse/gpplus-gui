@@ -35,7 +35,9 @@ def _fmt(v, f=".4f") -> str:
 
 
 class BenchmarkPage:
-    def __init__(self, runner: bm.BenchmarkRunner, open_settings: Callable[[], None]):
+    def __init__(self, runner: bm.BenchmarkRunner, open_settings: Callable[[], None],
+                 open_studies: Optional[Callable[[], None]] = None):
+        self.open_studies = open_studies
         self.runner = runner
         self.open_settings = open_settings
         self.suite: Optional[bm.Suite] = None
@@ -87,6 +89,16 @@ class BenchmarkPage:
                  "and result files), and watch every fit train.").classes("text-xs text-grey-7")
         H.in_progress("benchmarks")
         H.how_to("benchmarks")
+        with ui.row().classes("w-full items-center no-wrap gap-2 rounded px-2 py-1 gp-soft") \
+                .style("border: 1px solid #9aa1ab"):
+            ui.icon("auto_awesome", color="primary")
+            ui.label("No experiments repository needed for your own benchmarks: Studies > Add a dataset > Generated "
+                     "test problems builds problems x training sizes x noise levels x seeds, each with a fixed test "
+                     "set, and compares any models on them (results table, chart, LaTeX).").classes("text-xs grow")
+            if self.open_studies:
+                ui.button("Open Studies", icon="arrow_forward", on_click=self.open_studies) \
+                    .props("flat dense no-caps size=sm")
+        ui.label("Paper reruns (below) need the GP-vs-TabPFN-vs-GPyTorch repository.").classes("text-xs font-medium mt-1")
         repo = SETTINGS.bench_repo
         ok = bool(repo) and is_bench_repo(repo)
         with ui.card().classes("w-full p-2"):

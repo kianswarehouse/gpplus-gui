@@ -111,6 +111,10 @@ A study is saved as a `.study.json`; the same file runs without the GUI with `py
     "benchmarks": {
         "title": "Benchmarks (in progress)",
         "text": """
+*Your own benchmark, no repository needed:* Studies > Add a dataset > **Generated test problems**: pick test
+functions (wing, borehole, sine, Ackley, ...), training sizes, noise levels and seeds; each combination becomes a
+dataset with a fixed test set, and every model in the study is fitted and scored on all of them.
+
 Reruns the experiment scripts of the GP+ paper's repository exactly as its runner does (same jobs and seeds), then
 compares the new results with the archived ones in **Results vs paper**.
 

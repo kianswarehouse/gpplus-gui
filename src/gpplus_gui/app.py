@@ -260,7 +260,7 @@ class MainPage(ShellMixin, ToolsMixin, UpdatesMixin, BuilderMixin, HyperStepMixi
                     if right:
                         self.console_box.classes("gp-console-right")
         with ui.column().classes("w-full gap-0") as self.bench_area:
-            self.bench = BenchmarkPage(BENCH, self.settings_dialog)
+            self.bench = BenchmarkPage(BENCH, self.settings_dialog, lambda: self.mode.set_value("study"))
             self.bench.build()
         self.bench_area.set_visibility(False)
         with ui.column().classes("w-full gap-0") as self.study_area:
